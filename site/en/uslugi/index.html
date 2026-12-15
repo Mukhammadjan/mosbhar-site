@@ -279,7 +279,7 @@ nav a:hover::after,nav a.on::after{transform:scaleX(1)}nav a.on{color:#9a7425}
 <span><svg><use href="#i-phone"></use></svg><a href="tel:+79645728177" style="color:inherit;text-decoration:none">+7 964 572-81-77</a></span>
 <span><svg><use href="#i-clock"></use></svg>Mon–Sat: 9:00–18:00</span>
 <span><svg><use href="#i-pin"></use></svg>Moscow · India</span>
-<div class="r"><div class="so"><a href="/en/kontakty/" aria-label="Telegram" data-r="aloqa"><svg width="15" height="15"><use href="#i-tg"></use></svg></a><a href="/en/kontakty/" aria-label="Instagram" data-r="aloqa"><svg width="15" height="15"><use href="#i-ig"></use></svg></a><a href="/en/kontakty/" aria-label="Facebook" data-r="aloqa"><svg width="15" height="15"><use href="#i-fb"></use></svg></a><a href="/en/kontakty/" aria-label="YouTube" data-r="aloqa"><svg width="15" height="15"><use href="#i-yt"></use></svg></a></div>
+<div class="r">
 <div class="lang" id="lang"><button type="button" data-l="ru" aria-pressed="false">RU</button><button type="button" data-l="en" aria-pressed="true">EN</button><button type="button" data-l="uz" aria-pressed="false">UZ</button><button type="button" data-l="hi" aria-pressed="false">HI</button></div></div>
 </div></div>
 <header><div class="w">
@@ -343,7 +343,7 @@ footer .bt{border-top:1px solid #16324f;padding:20px 0;font-size:13px}footer .bt
 <footer>
 <div class="tp"><div class="w">
 <div><a class="logo" href="/en/" style="padding:0;margin-bottom:18px" data-r="bosh"><svg width="50" height="40" viewBox="0 0 50 40" aria-hidden="true"><g fill="none" stroke="#c9a24a" stroke-width="2"><path d="M5 30A20 20 0 0 1 45 30"></path><path d="M25 10Q15 17 13 30M25 10Q35 17 37 30M25 10V30M8 21h34"></path></g><path d="M1 27Q26 10 49 18Q27 15 1 27z" fill="#c9a24a"></path></svg><span><b style="color:#fff">MOSBHAR</b><small style="color:#c9a24a">INTERNATIONAL</small></span></a><p>Workers for companies by field: from India to Russia, with documents.</p>
-<div class="so"><a href="/en/kontakty/" aria-label="Telegram" data-r="aloqa"><svg><use href="#i-tg"></use></svg></a><a href="/en/kontakty/" aria-label="Instagram" data-r="aloqa"><svg><use href="#i-ig"></use></svg></a><a href="/en/kontakty/" aria-label="Facebook" data-r="aloqa"><svg><use href="#i-fb"></use></svg></a><a href="/en/kontakty/" aria-label="YouTube" data-r="aloqa"><svg><use href="#i-yt"></use></svg></a></div></div>
+</div>
 <div><h4>Pages</h4><a href="/en/" data-r="bosh">Home</a><a href="/en/uslugi/" data-r="xizmatlar">Services</a><a href="/en/napravleniya/" data-r="yonalishlar">Fields</a><a href="/en/o-kompanii/" data-r="biz-haqimizda">About us</a><a href="/en/kontakty/" data-r="aloqa">Contacts</a></div>
 <div><h4>Fields</h4><a href="/en/neft-i-gaz/" data-r="soha-neftgaz">Oil and gas</a><a href="/en/mep/" data-r="soha-mep">MEP</a><a href="/en/stroitelstvo/" data-r="soha-qurilish">Construction</a><a href="/en/proizvodstvo/" data-r="soha-zavod">Manufacturing</a><a href="/en/logistika/" data-r="soha-logistika">Transport and logistics</a><a href="/en/tehnicheskie-specialnosti/" data-r="soha-texnik">Technical trades</a><a href="/en/selskoe-hozyaystvo/" data-r="soha-qishloq">Agriculture</a><a href="/en/gostinicy-i-servis/" data-r="soha-xizmat">Hospitality and service</a></div>
 <div><h4>Contacts</h4><div class="ci"><svg><use href="#i-pin"></use></svg><span>105005, Moscow, Basmanny municipal district, Pleteshkovsky Lane, 3A, bldg. 1</span></div><div class="ci"><svg><use href="#i-phone"></use></svg><a href="tel:+79645728177" style="padding:0">+7 964 572-81-77</a></div>
@@ -447,7 +447,7 @@ $('#shP').innerHTML=S.p.map(x=>`<button type="button" data-k="${esc(x)}">${esc(x
 $('#shR').innerHTML=S.r.map(x=>`<li>${ic('i-chk')}${esc(x)}</li>`).join('');
 $('#shS').innerHTML=COND.map(x=>`<li>${ic('i-chk')}${esc(x)}</li>`).join('');
 const js=jobs.filter(j=>j[4]===k);
-$('#shJ').innerHTML=js.length?`<table class="jt stack"><thead><tr><th>Kasb</th><th>Yo'nalish</th><th>Tayyor nomzodlar</th><th>Yetkazish muddati</th><th></th></tr></thead><tbody>${js.map(j=>row(j).replace('class="btn ap"','class="btn sap"')).join('')}</tbody></table><p class="note">Namunaviy ma'lumot.</p>`:`<div class="emp2">Bu yo'nalish bo'yicha nomzodlar talabingizga qarab maxsus qidiriladi. Buyurtma qoldiring.</div>`;
+$('#shJ').innerHTML=js.length?`<table class="jt stack"><thead><tr><th>Kasb</th><th>Yo'nalish</th><th>Tayyor nomzodlar</th><th>Yetkazish muddati</th><th></th></tr></thead><tbody>${js.map(j=>row(j).replace('class="btn ap"','class="btn sap"')).join('')}</tbody></table>`:`<div class="emp2">Bu yo'nalish bo'yicha nomzodlar talabingizga qarab maxsus qidiriladi. Buyurtma qoldiring.</div>`;
 $('#s_k').innerHTML='<option value="">Tanlang</option>'+S.p.map(x=>`<option value="${esc(x)}">${esc(x)}</option>`).join('')+'<option value="Boshqa">Boshqa</option>';
 if(pend){const m=S.p.find(x=>x===pend)||S.p.find(x=>x.toLowerCase().startsWith(pend.split(' ')[0].toLowerCase()));$('#s_k').value=m||'Boshqa';pend='';setTimeout(()=>$('#ariza').scrollIntoView({behavior:'smooth'}),300)}
 }
