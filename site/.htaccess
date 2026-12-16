@@ -26,3 +26,6 @@ ExpiresByType text/html "access plus 0 seconds"
 Header set X-Content-Type-Options "nosniff"
 Header set Referrer-Policy "strict-origin-when-cross-origin"
 </IfModule>
+
+# Uzbek version removed -> Russian
+RewriteRule ^uz/(.*)$ /$1 [L,R=301]

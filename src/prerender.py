@@ -15,7 +15,7 @@ srv=http.server.ThreadingHTTPServer(('127.0.0.1',8765),H);threading.Thread(targe
 PG={'bosh':'','xizmatlar':'uslugi','yonalishlar':'napravleniya','biz-haqimizda':'o-kompanii','aloqa':'kontakty'}
 SS={'neftgaz':'neft-i-gaz','mep':'mep','qurilish':'stroitelstvo','zavod':'proizvodstvo','logistika':'logistika','texnik':'tehnicheskie-specialnosti','qishloq':'selskoe-hozyaystvo','metall':'metallokonstrukcii','xizmat':'gostinicy-i-servis'}
 routes=[(r,s) for r,s in PG.items()]+[('soha-'+k,v) for k,v in SS.items()]
-LS=['ru','en','uz','hi']
+LS=['ru','en','hi']
 def upath(r,l):
     s=PG.get(r) if not r.startswith('soha-') else SS[r[5:]]
     return ('/' if l=='ru' else f'/{l}/')+(s+'/' if s else '')
