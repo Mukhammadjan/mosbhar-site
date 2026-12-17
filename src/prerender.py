@@ -17,7 +17,7 @@ srv=http.server.ThreadingHTTPServer(('127.0.0.1',8765),H);threading.Thread(targe
 PG={'bosh':'','xizmatlar':'uslugi','yonalishlar':'napravleniya','biz-haqimizda':'o-kompanii','aloqa':'kontakty'}
 SS={'neftgaz':'neft-i-gaz','mep':'mep','qurilish':'stroitelstvo','zavod':'proizvodstvo','logistika':'logistika','texnik':'tehnicheskie-specialnosti','qishloq':'selskoe-hozyaystvo','metall':'metallokonstrukcii','xizmat':'gostinicy-i-servis'}
 routes=[(r,s) for r,s in PG.items()]+[('soha-'+k,v) for k,v in SS.items()]
-LS=['ru','en','hi']
+LS=['ru','en','hi','ar']
 def upath(r,l):
     s=PG.get(r) if not r.startswith('soha-') else SS[r[5:]]
     return ('/' if l=='ru' else f'/{l}/')+(s+'/' if s else '')
@@ -40,9 +40,9 @@ with sync_playwright() as p:
             html='<!DOCTYPE html>\n'+pg.evaluate("document.documentElement.outerHTML")
             # breadcrumb + FAQ schema
             title=pg.title().split(' — ')[0].split(' | ')[0].strip()
-            HOME={'ru':'Главная','en':'Home','hi':'होम'}[l]
+            HOME={'ru':'Главная','en':'Home','hi':'होम','ar':'الرئيسية'}[l]
             crumbs=[(HOME,'https://mosbhar.com'+upath('bosh',l))]
-            if r.startswith('soha-'): crumbs.append(({'ru':'Направления','en':'Industries','hi':'क्षेत्र'}[l],'https://mosbhar.com'+upath('yonalishlar',l)))
+            if r.startswith('soha-'): crumbs.append(({'ru':'Направления','en':'Industries','hi':'क्षेत्र','ar':'المجالات'}[l],'https://mosbhar.com'+upath('yonalishlar',l)))
             if r!='bosh': crumbs.append((pg.evaluate("r=>r.startsWith('soha-')?mbTx(MBSEC[r.slice(5)].t):(document.querySelector('#nav a[data-r=\"'+r+'\"]')?.textContent||'')",r) or title,'https://mosbhar.com'+u))
             ld=[{"@context":"https://schema.org","@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":i+1,"name":n,"item":it} for i,(n,it) in enumerate(crumbs)]}]
             faq=pg.evaluate("[...document.querySelectorAll('.fq details')].map(d=>[d.querySelector('summary').textContent.trim(),d.querySelector('p').textContent.trim()])")

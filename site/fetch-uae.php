@@ -1,5 +1,4 @@
 <?php
-// one-time: download UAE city photos from Unsplash into /img, then delete itself
 $imgs=['dubai'=>'lMo2HjtoUpM','abudhabi'=>'kZ1zThg6G40','sharjah'=>'Xd9ogILiu8s'];
 header('Content-Type: text/plain');
 foreach($imgs as $n=>$id){
