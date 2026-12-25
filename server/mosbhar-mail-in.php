@@ -18,7 +18,7 @@ foreach (array_slice($P['files'], 0, 15) as [$n, $m, $d]) { if (strlen($d) < 200
 
 $msg = mb_t("✉️ <b>Письмо на info@mosbhar.com</b>\n<b>От:</b> ", "✉️ <b>info@mosbhar.com ga xat</b>\n<b>Kimdan:</b> ") . mb_h($from) .
        ($cc ? mb_t("\n<b>Копия:</b> ", "\n<b>Nusxa:</b> ") . mb_h($cc) : '') . mb_t("\n<b>Тема:</b> ", "\n<b>Mavzu:</b> ") . mb_h($subj) . "\n\n" . mb_h(mb_substr($text, 0, 2500)) .
-       ($files ? "\n\n📎 " . mb_h(implode(', ', array_map(fn($f) => $f['n'] . ' (' . mb_fsize($f['s']) . ')', $files))) : '') .
+       ($files ? "\n" . implode('', array_map(fn($f) => "\n📎 " . mb_h($f['n']) . ' — ' . mb_fsize($f['s']), $files)) : '') .
        mb_t("\n\n↩️ <i>Ответьте на это сообщение — ответ уйдёт на $email</i>", "\n\n↩️ <i>Shu xabarga javob yozing — javob $email manziliga boradi</i>");
 $entry = ['dir' => 'in', 't' => time(), 'by' => $from, 'text' => mb_substr($text, 0, 8000), 'subj' => $subj, 'files' => $files, 'cc' => $cc];
 $prev = mb_find_by_email($email); $mid = null; $id = null;
@@ -26,12 +26,12 @@ if ($prev) {   // mavjud suhbatning davomi
     $id = $prev['id']; $ns = in_array($prev['status'], ['done', 'rej']) ? 'work' : $prev['status'];
     $th = $prev['thread'] ?? []; $th[] = $entry;
     mb_log_set($id, ['thread' => $th, 'unread' => 1, 'status' => $ns, 'last_t' => time()]);
-    $mid = mb_send("#$id · " . $msg, mb_kb($id, $ns), $prev['mid'] ?? null);
+    $mid = mb_send($msg . "\n\n<i>#$id</i>", mb_kb($id, $ns), $prev['mid'] ?? null);
 } else {
     $id = mb_log_edit(function (&$l) use ($from, $email, $subj, $text, $entry, $msg) { $id = ++$l['n'];
         $l['items'][(string)$id] = ['id' => $id, 'type' => 'mail', 't' => time(), 'last_t' => time(), 'status' => 'new', 'subj' => $subj, 'name' => $from, 'email' => $email,
             'text' => mb_substr($text, 0, 300), 'unread' => 1, 'replies' => 0, 'thread' => [$entry], 'html' => $msg]; return $id; });
-    $mid = mb_send("#$id · " . $msg, mb_kb($id, 'new'));
+    $mid = mb_send($msg . "\n\n<i>#$id</i>", mb_kb($id, 'new'));
     if ($mid) mb_log_set($id, ['mid' => $mid]);
 }
 if ($mid) { mb_map_put($mid, ['email' => $email, 'subject' => $subj, 'id' => $id]);

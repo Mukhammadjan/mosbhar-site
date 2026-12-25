@@ -45,7 +45,7 @@ function open_item($id) {
     $it = mb_log_get($id); if (!$it) { mb_send('⚠️ #' . (int)$id . mb_t(' не найдено', ' topilmadi')); return; }
     $extra = "\n\n" . mb_t('Статус: ', 'Holat: ') . mb_st($it['status']) . (!empty($it['by']) ? ' (' . mb_h($it['by']) . ')' : '') .
              ($it['replies'] ? mb_t("\nОтветов по email: ", "\nEmail javoblar: ") . $it['replies'] : '');
-    $mid = mb_send("#$id · " . $it['html'] . $extra, mb_kb($id, $it['status']));
+    $mid = mb_send(str_replace(['&apos;', '&quot;'], ["'", '"'], $it['html'] ?? '') . $extra . "\n\n<i>#$id</i>", mb_kb($id, $it['status']));
     if ($mid && !empty($it['email'])) mb_map_put($mid, ['email' => $it['email'], 'subject' => $it['subj'], 'id' => $id]);
 }
 function stats() {

@@ -37,7 +37,7 @@ function mb_map_put($mid, $rec) {
     if (count($m) > 3000) $m = array_slice($m, -3000, null, true);
     ftruncate($f, 0); rewind($f); fwrite($f, json_encode($m, JSON_UNESCAPED_UNICODE)); flock($f, LOCK_UN); fclose($f);
 }
-function mb_h($s) { return htmlspecialchars((string)$s, ENT_QUOTES | ENT_HTML5, 'UTF-8'); }
+function mb_h($s) { return htmlspecialchars((string)$s, ENT_NOQUOTES | ENT_SUBSTITUTE, 'UTF-8'); }   // Telegram HTML: faqat < > & qochiriladi
 // ---------- jurnal (arizalar, xatlar) ----------
 function mb_log_edit($fn) {   // $fn(&$log) — qulf bilan o'zgartirish; qaytargan qiymatini qaytaradi
     global $MB_LOG; $f = fopen($MB_LOG, 'c+'); if (!$f) return null; flock($f, LOCK_EX);
@@ -53,9 +53,12 @@ function mb_log_set($id, $patch) { return mb_log_edit(function (&$l) use ($id, $
 $MB_ST = ['new' => ['🆕', 'Новая', 'Yangi'], 'work' => ['🟡', 'В работе', 'Ishda'], 'done' => ['✅', 'Закрыта', 'Bajarildi'], 'rej' => ['❌', 'Отказ', 'Rad etildi']];
 function mb_st($s) { global $MB_ST; $x = $MB_ST[$s] ?? $MB_ST['new']; return $x[0] . ' ' . mb_t($x[1], $x[2]); }
 function mb_kb($id, $cur) {   // holat tugmalari
-    global $MB_ST; $row = [];
-    foreach (['work', 'done', 'rej'] as $s) $row[] = ['text' => ($cur === $s ? '• ' : '') . $MB_ST[$s][0] . ' ' . mb_t($MB_ST[$s][1], $MB_ST[$s][2]), 'callback_data' => "st:$id:$s"];
-    global $MB_CHATID; $kb = [$row];
+    global $MB_ST, $MB_CHATID; $kb = [];
+    $it = mb_log_get($id);
+    if (($it['type'] ?? '') !== 'out') {   // yuborilgan xatga holat kerak emas
+        $row = []; foreach (['work', 'done', 'rej'] as $s) $row[] = ['text' => $MB_ST[$s][0] . ' ' . mb_t($MB_ST[$s][1], $MB_ST[$s][2]) . ($cur === $s ? ' ✓' : ''), 'callback_data' => "st:$id:$s"];
+        $kb[] = $row;
+    }
     if ($MB_CHATID !== '' && $MB_CHATID[0] !== '-') $kb[] = [['text' => '📱 ' . mb_t('Открыть в приложении', 'Ilovada ochish'), 'web_app' => ['url' => "https://mosbhar.com/app/?id=$id"]]];
     return ['inline_keyboard' => $kb];
 }
@@ -70,7 +73,7 @@ function mb_send($text, $kb = null, $reply_to = null) {
 function mb_post($text, $rec = null, $item = null) {
     $id = null;
     if ($item) $id = mb_log_edit(function (&$l) use ($item, $text) { $id = ++$l['n']; $l['items'][(string)$id] = $item + ['id' => $id, 't' => time(), 'status' => 'new', 'html' => $text, 'replies' => 0]; return $id; });
-    $mid = mb_send(($id ? "#$id · " : '') . $text, $id ? mb_kb($id, 'new') : null);
+    $mid = mb_send($text . ($id ? "\n\n<i>#$id</i>" : ''), $id ? mb_kb($id, 'new') : null);
     if ($mid && $id) mb_log_set($id, ['mid' => $mid]);
     if ($mid && $rec) mb_map_put($mid, $rec + ['id' => $id]);
     return (bool)$mid;
@@ -202,9 +205,11 @@ function mb_reply($id, $email, $subject, $text, $by, $reply_to = null, $files = 
         mb_log_set($id, ['thread' => $th, 'replies' => ($it['replies'] ?? 0) + 1, 'by' => $by, 'unread' => 0, 'last_t' => time()] + (empty($it['ans_t']) ? ['ans_t' => time()] : []) + ($it['status'] === 'new' ? ['status' => 'work'] : []));
         if ($it['status'] === 'new' && !empty($it['mid'])) tg('editMessageReplyMarkup', ['chat_id' => $MB_CHATID, 'message_id' => $it['mid'], 'reply_markup' => mb_kb($id, 'work')]);
     }
-    $fl = $files ? "\n📎 " . implode(', ', array_map(fn($f) => $f['n'], $files)) : '';
-    mb_send(($ok ? mb_t("✅ Отправлено на $email", "✅ $email manziliga yuborildi") : mb_t("❌ Не удалось отправить на $email", "❌ $email manziliga yuborib bo'lmadi")) . ' (' . mb_h($by) . ')' .
-        ($reply_to ? mb_h($fl) : "\n" . ($id ? "#$id · " : '') . mb_h(mb_substr($text, 0, 300)) . mb_h($fl)), null, $reply_to ?: ($it['mid'] ?? null));
+    $fl = implode('', array_map(fn($f) => "\n📎 " . mb_h($f['n']) . ' — ' . mb_fsize($f['s']), $files));
+    $head = $ok ? '✅ <b>' . mb_t('Ответ отправлен', 'Javob yuborildi') . '</b>' : '❌ <b>' . mb_t('Не удалось отправить', "Yuborib bo'lmadi") . '</b>';
+    $body = $reply_to ? '' : ($text !== '' ? "\n<blockquote>" . mb_h(mb_substr($text, 0, 400)) . '</blockquote>' : '');
+    mb_send($head . "\n<b>" . mb_t('Кому', 'Kimga') . ':</b> ' . mb_h($email) . ($cc ? "\n<b>" . mb_t('Копия', 'Nusxa') . ':</b> ' . mb_h($cc) : '') . $body . $fl .
+        "\n\n✍️ " . mb_h($by) . ($id ? " · <i>#$id</i>" : ''), null, $reply_to ?: ($it['mid'] ?? null));
     return $ok;
 }
 // Yangi xat (hamkorlarga va boshqalarga)
@@ -214,9 +219,12 @@ function mb_new_mail($to, $cc, $subject, $text, $by, $files = []) {
     $id = mb_log_edit(function (&$l) use ($toL, $cc, $subject, $text, $by, $files) { $id = ++$l['n'];
         $l['items'][(string)$id] = ['id' => $id, 'type' => 'out', 't' => time(), 'last_t' => time(), 'status' => 'work', 'subj' => $subject, 'email' => $toL[0], 'name' => implode(', ', $toL), 'by' => $by, 'replies' => 1, 'ans_t' => time(),
             'thread' => [['dir' => 'out', 't' => time(), 'by' => $by, 'text' => mb_substr($text, 0, 8000), 'files' => $files, 'to' => implode(', ', $toL), 'cc' => $cc, 'subj' => $subject]], 'html' => '']; return $id; });
-    $fl = $files ? "\n📎 " . implode(', ', array_map(fn($f) => $f['n'], $files)) : '';
-    $mid = mb_send("#$id · 📤 <b>" . mb_t('Отправлено письмо', 'Xat yuborildi') . '</b> (' . mb_h($by) . ")\n<b>" . mb_t('Кому', 'Kimga') . ':</b> ' . mb_h(implode(', ', $toL)) .
-        "\n<b>" . mb_t('Тема', 'Mavzu') . ':</b> ' . mb_h($subject) . "\n\n" . mb_h(mb_substr($text, 0, 600)) . mb_h($fl), mb_kb($id, 'work'));
+    $fl = implode('', array_map(fn($f) => "\n📎 " . mb_h($f['n']) . ' — ' . mb_fsize($f['s']), $files));
+    $mid = mb_send('📤 <b>' . mb_t('Письмо отправлено', 'Xat yuborildi') . "</b>\n\n<b>" . mb_t('Кому', 'Kimga') . ':</b> ' . mb_h(implode(', ', $toL)) .
+        ($cc ? "\n<b>" . mb_t('Копия', 'Nusxa') . ':</b> ' . mb_h(implode(', ', mb_addr_list($cc))) : '') .
+        "\n<b>" . mb_t('Тема', 'Mavzu') . ':</b> ' . mb_h($subject ?: '—') .
+        ($text !== '' ? "\n<blockquote>" . mb_h(mb_substr($text, 0, 700)) . '</blockquote>' : '') . $fl .
+        "\n\n✍️ " . mb_h($by) . " · <i>#$id</i>", mb_kb($id, 'work'));
     if ($mid) { mb_log_set($id, ['mid' => $mid]); mb_map_put($mid, ['email' => $toL[0], 'subject' => $subject, 'id' => $id]); }
     return $id;
 }
