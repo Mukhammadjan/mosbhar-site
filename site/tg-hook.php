@@ -8,7 +8,6 @@ if (isset($u['my_chat_member']['chat']) && in_array($u['my_chat_member']['chat']
     mb_save_chat($u['my_chat_member']['chat']['id']);
 
 function who($f) { return trim(($f['first_name'] ?? '') . ' ' . ($f['last_name'] ?? '')) ?: ('@' . ($f['username'] ?? '?')); }
-function tname($t) { return ['lead' => mb_t('Заявка', 'Ariza'), 'call' => mb_t('Звонок', "Qo'ng'iroq"), 'mail' => mb_t('Письмо', 'Xat')][$t] ?? $t; }
 function ago($t) { $d = time() - $t; if ($d < 3600) return max(1, intdiv($d, 60)) . mb_t(' мин', ' daq'); if ($d < 86400) return intdiv($d, 3600) . mb_t(' ч', ' soat'); return date('d.m H:i', $t); }
 function dur($s) { if ($s < 3600) return max(1, round($s / 60)) . mb_t(' мин', ' daqiqa'); if ($s < 86400) return round($s / 3600, 1) . mb_t(' ч', ' soat'); return round($s / 86400, 1) . mb_t(' дн', ' kun'); }
 function line($it) {
@@ -22,7 +21,8 @@ function menu_kb() {
         [['text' => '🆕 ' . mb_t('Новые', 'Yangilar'), 'callback_data' => 'ls:new'], ['text' => '🟡 ' . mb_t('В работе', 'Ishdagilar'), 'callback_data' => 'ls:work']],
         [['text' => '📋 ' . mb_t('Последние 15', 'Oxirgi 15 ta'), 'callback_data' => 'ls:all'], ['text' => '✉️ ' . mb_t('Письма', 'Xatlar'), 'callback_data' => 'ls:mail']],
         [['text' => '📊 ' . mb_t('Статистика', 'Statistika'), 'callback_data' => 'stats'], ['text' => '📤 Excel', 'callback_data' => 'export']],
-        [['text' => '🌐 ' . mb_t('Язык: RU → UZ', "Til: UZ → RU"), 'callback_data' => 'lang'], ['text' => '❓ ' . mb_t('Помощь', 'Yordam'), 'callback_data' => 'help']]]];
+        [['text' => '🌐 ' . mb_t('Язык: RU → UZ', "Til: UZ → RU"), 'callback_data' => 'lang'], ['text' => '❓ ' . mb_t('Помощь', 'Yordam'), 'callback_data' => 'help']],
+        [['text' => '📱 ' . mb_t('Открыть приложение', 'Ilovani ochish'), 'web_app' => ['url' => 'https://mosbhar.com/app/']]]]];
 }
 function show_menu() {
     $all = mb_log_all(); $c = ['new' => 0, 'work' => 0]; $today = 0; $t0 = strtotime('today');
@@ -80,18 +80,6 @@ function stats() {
         ($city ? "\n<b>" . mb_t('Города', 'Shaharlar') . "</b>\n" . implode("\n", array_map(fn($k, $v) => '• ' . mb_h($k) . " — $v", array_keys(array_slice($city, 0, 5, true)), array_slice($city, 0, 5, true))) . "\n" : '') .
         "\n<b>" . mb_t('Заявки за 7 дней', 'Oxirgi 7 kun (ariza + qo\'ng\'iroq)') . "</b>\n" . $chart;
     mb_send($txt, ['inline_keyboard' => [[['text' => '📤 Excel', 'callback_data' => 'export'], ['text' => '🏠 ' . mb_t('Меню', 'Menyu'), 'callback_data' => 'menu']]]]);
-}
-function export_csv() {
-    global $MB_TOKEN, $MB_CHATID; $all = mb_log_all();
-    $tmp = tempnam(sys_get_temp_dir(), 'mb'); $f = fopen($tmp, 'w'); fwrite($f, "\xEF\xBB\xBF");
-    fputcsv($f, ['#', mb_t('Дата', 'Sana'), mb_t('Тип', 'Turi'), mb_t('Статус', 'Holat'), mb_t('Компания', 'Kompaniya'), mb_t('Контакт', "Mas'ul"), mb_t('Телефон', 'Telefon'), 'Email', mb_t('Направление', "Yo'nalish"), mb_t('Профессия', 'Kasb'), mb_t('Кол-во', 'Soni'), mb_t('Город', 'Shahar'), mb_t('Тема', 'Mavzu'), mb_t('Ответов', 'Javoblar'), mb_t('Кто обработал', 'Kim ishladi')], ';');
-    foreach ($all as $it) fputcsv($f, [$it['id'], date('d.m.Y H:i', $it['t']), tname($it['type']), strip_tags(mb_st($it['status'])), $it['co'] ?? '', $it['name'] ?? '', $it['phone'] ?? '', $it['email'] ?? '', $it['sector'] ?? '', $it['prof'] ?? '', $it['qty'] ?? '', $it['city'] ?? '', $it['subj'] ?? '', $it['replies'] ?? 0, $it['by'] ?? ''], ';');
-    fclose($f);
-    $ch = curl_init("https://api.telegram.org/bot$MB_TOKEN/sendDocument");
-    curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => 1, CURLOPT_POST => 1, CURLOPT_TIMEOUT => 30, CURLOPT_POSTFIELDS => [
-        'chat_id' => $MB_CHATID, 'caption' => '📤 ' . mb_t('Все заявки и письма', 'Barcha arizalar va xatlar') . ' (' . count($all) . ')',
-        'document' => new CURLFile($tmp, 'text/csv', 'mosbhar-arizalar-' . date('Y-m-d') . '.csv')]]);
-    curl_exec($ch); curl_close($ch); @unlink($tmp);
 }
 function help() {
     mb_send(mb_t(
@@ -158,12 +146,5 @@ if (!$re && $txt !== '' && $txt[0] === '/') {
 if (!$re || $txt === '' || empty($re['from']['is_bot'])) exit('{}');
 $rec = mb_map_get($re['message_id']);
 if (!$rec) { mb_send(mb_t('⚠️ У этого сообщения нет email клиента — ответ не отправлен.', "⚠️ Bu xabarda mijoz emaili yo'q — javob yuborilmadi."), null, $m['message_id']); exit('{}'); }
-$subj = $rec['subject'] ?? 'Заявка'; if (!preg_match('/^re:/i', $subj)) $subj = 'Re: ' . $subj;
-$body = $txt . "\n\n--\nMosBhar International\n+7 964 572-81-77 · info@mosbhar.com · https://mosbhar.com\n";
-$ok = mb_mail($rec['email'], $subj, $body);
-$by = who($m['from']);
-if ($ok && !empty($rec['id'])) { $it = mb_log_get($rec['id']);
-    if ($it) { mb_log_set($rec['id'], ['replies' => ($it['replies'] ?? 0) + 1, 'by' => $by] + (empty($it['ans_t']) ? ['ans_t' => time()] : []) + ($it['status'] === 'new' ? ['status' => 'work'] : []));
-        if ($it['status'] === 'new' && !empty($it['mid'])) tg('editMessageReplyMarkup', ['chat_id' => $MB_CHATID, 'message_id' => $it['mid'], 'reply_markup' => mb_kb($rec['id'], 'work')]); } }
-mb_send($ok ? mb_t("✅ Отправлено на {$rec['email']}", "✅ {$rec['email']} manziliga yuborildi") . " ($by)" : mb_t("❌ Не удалось отправить на {$rec['email']}", "❌ {$rec['email']} manziliga yuborib bo'lmadi"), null, $m['message_id']);
+mb_reply($rec['id'] ?? null, $rec['email'], $rec['subject'] ?? 'Заявка', $txt, who($m['from']), $m['message_id']);
 exit('{}');

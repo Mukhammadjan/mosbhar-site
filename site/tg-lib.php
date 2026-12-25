@@ -55,7 +55,9 @@ function mb_st($s) { global $MB_ST; $x = $MB_ST[$s] ?? $MB_ST['new']; return $x[
 function mb_kb($id, $cur) {   // holat tugmalari
     global $MB_ST; $row = [];
     foreach (['work', 'done', 'rej'] as $s) $row[] = ['text' => ($cur === $s ? '• ' : '') . $MB_ST[$s][0] . ' ' . mb_t($MB_ST[$s][1], $MB_ST[$s][2]), 'callback_data' => "st:$id:$s"];
-    return ['inline_keyboard' => [$row]];
+    global $MB_CHATID; $kb = [$row];
+    if ($MB_CHATID !== '' && $MB_CHATID[0] !== '-') $kb[] = [['text' => '📱 ' . mb_t('Открыть в приложении', 'Ilovada ochish'), 'web_app' => ['url' => "https://mosbhar.com/app/?id=$id"]]];
+    return ['inline_keyboard' => $kb];
 }
 function mb_send($text, $kb = null, $reply_to = null) {
     global $MB_CHATID; if (!$MB_CHATID) return null;
@@ -72,6 +74,38 @@ function mb_post($text, $rec = null, $item = null) {
     if ($mid && $id) mb_log_set($id, ['mid' => $mid]);
     if ($mid && $rec) mb_map_put($mid, $rec + ['id' => $id]);
     return (bool)$mid;
+}
+// Javob: mijozga email + jurnal (thread) + chatga tasdiq
+function mb_reply($id, $email, $subject, $text, $by, $reply_to = null) {
+    global $MB_CHATID; $it = $id ? mb_log_get($id) : null;
+    $subj = $subject ?: 'MosBhar'; if (!preg_match('/^re:/i', $subj)) $subj = 'Re: ' . $subj;
+    $ok = mb_mail($email, $subj, $text . "\n\n--\nMosBhar International\n+7 964 572-81-77 · info@mosbhar.com · https://mosbhar.com\n");
+    if ($ok && $it) {
+        $th = $it['thread'] ?? []; $th[] = ['dir' => 'out', 't' => time(), 'by' => $by, 'text' => mb_substr($text, 0, 4000)];
+        mb_log_set($id, ['thread' => $th, 'replies' => ($it['replies'] ?? 0) + 1, 'by' => $by, 'unread' => 0] + (empty($it['ans_t']) ? ['ans_t' => time()] : []) + ($it['status'] === 'new' ? ['status' => 'work'] : []));
+        if ($it['status'] === 'new' && !empty($it['mid'])) tg('editMessageReplyMarkup', ['chat_id' => $MB_CHATID, 'message_id' => $it['mid'], 'reply_markup' => mb_kb($id, 'work')]);
+    }
+    mb_send(($ok ? mb_t("✅ Отправлено на $email", "✅ $email manziliga yuborildi") : mb_t("❌ Не удалось отправить на $email", "❌ $email manziliga yuborib bo'lmadi")) . ' (' . mb_h($by) . ')' .
+        ($reply_to ? '' : "\n" . ($id ? "#$id · " : '') . mb_h(mb_substr($text, 0, 300))), null, $reply_to ?: ($it['mid'] ?? null));
+    return $ok;
+}
+function mb_find_by_email($email) {   // shu email bilan oxirgi yozuv
+    $email = strtolower($email); $best = null;
+    foreach (mb_log_all() as $it) if (strtolower($it['email'] ?? '') === $email) $best = $it;
+    return $best;
+}
+function tname($t) { return ['lead' => mb_t('Заявка', 'Ariza'), 'call' => mb_t('Звонок', "Qo'ng'iroq"), 'mail' => mb_t('Письмо', 'Xat')][$t] ?? $t; }
+function export_csv() {
+    global $MB_TOKEN, $MB_CHATID; $all = mb_log_all();
+    $tmp = tempnam(sys_get_temp_dir(), 'mb'); $f = fopen($tmp, 'w'); fwrite($f, "\xEF\xBB\xBF");
+    fputcsv($f, ['#', mb_t('Дата', 'Sana'), mb_t('Тип', 'Turi'), mb_t('Статус', 'Holat'), mb_t('Компания', 'Kompaniya'), mb_t('Контакт', "Mas'ul"), mb_t('Телефон', 'Telefon'), 'Email', mb_t('Направление', "Yo'nalish"), mb_t('Профессия', 'Kasb'), mb_t('Кол-во', 'Soni'), mb_t('Город', 'Shahar'), mb_t('Тема', 'Mavzu'), mb_t('Ответов', 'Javoblar'), mb_t('Кто обработал', 'Kim ishladi')], ';');
+    foreach ($all as $it) fputcsv($f, [$it['id'], date('d.m.Y H:i', $it['t']), tname($it['type']), strip_tags(mb_st($it['status'])), $it['co'] ?? '', $it['name'] ?? '', $it['phone'] ?? '', $it['email'] ?? '', $it['sector'] ?? '', $it['prof'] ?? '', $it['qty'] ?? '', $it['city'] ?? '', $it['subj'] ?? '', $it['replies'] ?? 0, $it['by'] ?? ''], ';');
+    fclose($f);
+    $ch = curl_init("https://api.telegram.org/bot$MB_TOKEN/sendDocument");
+    curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => 1, CURLOPT_POST => 1, CURLOPT_TIMEOUT => 30, CURLOPT_POSTFIELDS => [
+        'chat_id' => $MB_CHATID, 'caption' => '📤 ' . mb_t('Все заявки и письма', 'Barcha arizalar va xatlar') . ' (' . count($all) . ')',
+        'document' => new CURLFile($tmp, 'text/csv', 'mosbhar-arizalar-' . date('Y-m-d') . '.csv')]]);
+    curl_exec($ch); curl_close($ch); @unlink($tmp);
 }
 function mb_mail($to, $subject, $body, $replyTo = null) {
     global $MB_FROM;

@@ -36,7 +36,16 @@ $text = preg_split('/\r?\n(On .+wrote:|-----Original Message|.{0,80}пишет:|
 $text = trim(preg_replace("/\n{3,}/", "\n\n", str_replace("\r", '', $text)));
 if (mb_strlen($text) > 3000) $text = mb_substr($text, 0, 3000) . '…';
 $att = preg_match('/Content-Disposition:\s*attachment/i', $raw) ? mb_t("\n📎 <i>Во вложении есть файлы — откройте письмо в Webmail</i>", "\n📎 <i>Xatda ilova fayllar bor — Webmail'da oching</i>") : '';
-mb_post(mb_t("✉️ <b>Письмо на info@mosbhar.com</b>\n<b>От:</b> ", "✉️ <b>info@mosbhar.com ga xat</b>\n<b>Kimdan:</b> ") . mb_h($from) . mb_t("\n<b>Тема:</b> ", "\n<b>Mavzu:</b> ") . mb_h($subj) . "\n\n" . mb_h($text) . $att .
-        mb_t("\n\n↩️ <i>Ответьте на это сообщение — ответ уйдёт на $email</i>", "\n\n↩️ <i>Shu xabarga javob yozing — javob $email manziliga boradi</i>"), ['email' => $email, 'subject' => $subj],
-        ['type' => 'mail', 'subj' => $subj, 'name' => $from, 'email' => $email, 'text' => mb_substr($text, 0, 300)]);
+$msg = mb_t("✉️ <b>Письмо на info@mosbhar.com</b>\n<b>От:</b> ", "✉️ <b>info@mosbhar.com ga xat</b>\n<b>Kimdan:</b> ") . mb_h($from) . mb_t("\n<b>Тема:</b> ", "\n<b>Mavzu:</b> ") . mb_h($subj) . "\n\n" . mb_h($text) . $att .
+        mb_t("\n\n↩️ <i>Ответьте на это сообщение — ответ уйдёт на $email</i>", "\n\n↩️ <i>Shu xabarga javob yozing — javob $email manziliga boradi</i>");
+$prev = mb_find_by_email($email);
+if ($prev) {   // mavjud suhbatning davomi
+    $ns = in_array($prev['status'], ['done', 'rej']) ? 'work' : $prev['status'];
+    $th = $prev['thread'] ?? []; $th[] = ['dir' => 'in', 't' => time(), 'by' => $from, 'text' => mb_substr($text, 0, 4000), 'subj' => $subj];
+    mb_log_set($prev['id'], ['thread' => $th, 'unread' => 1, 'status' => $ns, 'last_t' => time()]);
+    $mid = mb_send("#{$prev['id']} · " . $msg, mb_kb($prev['id'], $ns), $prev['mid'] ?? null);
+    if ($mid) mb_map_put($mid, ['email' => $email, 'subject' => $subj, 'id' => $prev['id']]);
+} else mb_post($msg, ['email' => $email, 'subject' => $subj],
+        ['type' => 'mail', 'subj' => $subj, 'name' => $from, 'email' => $email, 'text' => mb_substr($text, 0, 300), 'unread' => 1,
+         'thread' => [['dir' => 'in', 't' => time(), 'by' => $from, 'text' => mb_substr($text, 0, 4000), 'subj' => $subj]]]);
 exit(0);

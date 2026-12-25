@@ -70,11 +70,12 @@ for l in LS:
     for r,s in routes:
         x.append(f'<url><loc>https://mosbhar.com{upath(r,l)}</loc>'+''.join(f'<xhtml:link rel="alternate" hreflang="{a}" href="https://mosbhar.com{upath(r,a)}"/>' for a in LS)+f'<xhtml:link rel="alternate" hreflang="x-default" href="https://mosbhar.com{upath(r,"ru")}"/><lastmod>{__import__('datetime').date.today().isoformat()}</lastmod><changefreq>monthly</changefreq><priority>{"1.0" if r=="bosh" else "0.8"}</priority></url>')
 x.append('</urlset>');open(OUT+'/sitemap.xml','w').write('\n'.join(x))
-open(OUT+'/robots.txt','w').write('User-agent: *\nAllow: /\nDisallow: /send.php\n\nSitemap: https://mosbhar.com/sitemap.xml\n')
+open(OUT+'/robots.txt','w').write('User-agent: *\nAllow: /\nDisallow: /send.php\nDisallow: /app/\nDisallow: /tg-\nSitemap: https://mosbhar.com/sitemap.xml\n')
 for row in report: print(row)
 print('ERR',errs)
 import glob
-for f in glob.glob('/home/claude/build/static/*')+glob.glob('/home/claude/build/static/.*'): shutil.copy(f,OUT)
+for f in glob.glob('/home/claude/build/static/*')+glob.glob('/home/claude/build/static/.*'):
+    (shutil.copytree(f,OUT+'/'+os.path.basename(f),dirs_exist_ok=True) if os.path.isdir(f) else shutil.copy(f,OUT))
 # prune i18n dictionaries: keep ru (for emails) + page language
 for f in glob.glob(OUT+'/**/*.html',recursive=True):
     h=open(f).read();a=h.find('const I18N=')+len('const I18N=');b=h.find(';\nconst PAT=',a)

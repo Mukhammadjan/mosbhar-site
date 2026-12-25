@@ -18,6 +18,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET' && isset($_GET['check'])) {
     }
     if (!$MB_CHATID) out(false, 200, ['step' => 'group_not_found', 'bot' => $me['result']['username']]);
     $wh = tg('setWebhook', ['url' => 'https://mosbhar.com/tg-hook.php', 'secret_token' => mb_secret(), 'allowed_updates' => ['message', 'callback_query', 'my_chat_member']]);
+    if ($MB_CHATID[0] !== '-') tg('setChatMenuButton', ['chat_id' => (int)$MB_CHATID, 'menu_button' => ['type' => 'web_app', 'text' => mb_t('Панель', 'Panel'), 'web_app' => ['url' => 'https://mosbhar.com/app/']]]);
     tg('setMyCommands', ['commands' => [
         ['command' => 'menu', 'description' => mb_t('Главное меню', 'Asosiy menyu')],
         ['command' => 'new', 'description' => mb_t('Новые заявки', 'Yangi arizalar')],
@@ -41,12 +42,12 @@ if (count($hits) >= 10) out(false, 429);
 $hits[] = $now; @file_put_contents($rl, json_encode(array_values($hits)));
 
 $subject = mb_substr(trim(preg_replace('/\s+/', ' ', (string)($d['_subject'] ?? 'Заявка с сайта MosBhar'))), 0, 150);
-$lines = []; $plain = []; $email = '';
+$lines = []; $plain = []; $email = ''; $fields = [];
 foreach ($d as $k => $v) {
     if ($k === '' || $k[0] === '_' || is_array($v)) continue;
     $k = mb_substr((string)$k, 0, 60); $v = trim(mb_substr((string)$v, 0, 1500)); if ($v === '') continue;
     if (!$email && filter_var($v, FILTER_VALIDATE_EMAIL)) $email = $v;
-    $lines[] = '<b>' . mb_h(mb_uz($k)) . ':</b> ' . mb_h(mb_uz($v)); $plain[] = "$k: $v";
+    $lines[] = '<b>' . mb_h(mb_uz($k)) . ':</b> ' . mb_h(mb_uz($v)); $plain[] = "$k: $v"; $fields[] = [$k, $v];
 }
 if (!$lines) out(false, 400);
 $text = '📩 <b>' . mb_h(mb_uz($subject)) . "</b>\n\n" . implode("\n", $lines) . "\n\n🕒 " . date('d.m.Y H:i') . ' · mosbhar.com' .
@@ -54,7 +55,7 @@ $text = '📩 <b>' . mb_h(mb_uz($subject)) . "</b>\n\n" . implode("\n", $lines) 
 $g = function (...$keys) use ($d) { foreach ($keys as $k) if (!empty($d[$k]) && is_string($d[$k])) return trim(mb_substr($d[$k], 0, 200)); return ''; };
 $type = preg_match('/обратный звонок/u', $subject) ? 'call' : 'lead';
 $item = ['type' => $type, 'subj' => $subject, 'co' => $g('Компания'), 'name' => $g('Контактное лицо'), 'phone' => $g('Телефон'), 'email' => $email,
-         'sector' => $g('Направление'), 'prof' => $g('Профессия'), 'city' => $g('Город', 'Город объекта'), 'qty' => $g('Количество работников', 'Количество', 'Сколько работников нужно')];
+         'sector' => $g('Направление'), 'prof' => $g('Профессия'), 'city' => $g('Город', 'Город объекта'), 'qty' => $g('Количество работников', 'Количество', 'Сколько работников нужно'), 'fields' => $fields];
 $sent = mb_post($text, $email ? ['email' => $email, 'subject' => $subject] : null, $item);
 if (!$sent) $sent = mb_mail($MB_FROM, $subject, implode("\n", $plain), $email ?: null);
 out($sent, $sent ? 200 : 500);
