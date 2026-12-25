@@ -18,7 +18,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET' && isset($_GET['check'])) {
     }
     if (!$MB_CHATID) out(false, 200, ['step' => 'group_not_found', 'bot' => $me['result']['username']]);
     $wh = tg('setWebhook', ['url' => 'https://mosbhar.com/tg-hook.php', 'secret_token' => mb_secret(), 'allowed_updates' => ['message', 'my_chat_member']]);
-    $ok = mb_post("✅ <b>Сайт mosbhar.com подключён.</b>\nЗаявки с сайта и письма на info@mosbhar.com будут приходить сюда.\nЧтобы ответить клиенту по email — нажмите «Ответить» на его сообщение и напишите текст.");
+    $ok = mb_post(mb_t("✅ <b>Сайт mosbhar.com подключён.</b>\nЗаявки с сайта и письма на info@mosbhar.com будут приходить сюда.\nЧтобы ответить клиенту по email — нажмите «Ответить» на его сообщение и напишите текст.", "✅ <b>mosbhar.com sayti ulandi.</b>\nSaytdagi arizalar va info@mosbhar.com ga kelgan xatlar shu yerga tushadi.\nMijozga email orqali javob berish uchun uning xabariga «Ответить / Reply» qilib yozing."));
     out($ok, 200, ['step' => $ok ? 'ok' : 'send_failed', 'webhook' => !empty($wh['ok']), 'bot' => $me['result']['username']]);
 }
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') out(false, 405);
@@ -38,11 +38,11 @@ foreach ($d as $k => $v) {
     if ($k === '' || $k[0] === '_' || is_array($v)) continue;
     $k = mb_substr((string)$k, 0, 60); $v = trim(mb_substr((string)$v, 0, 1500)); if ($v === '') continue;
     if (!$email && filter_var($v, FILTER_VALIDATE_EMAIL)) $email = $v;
-    $lines[] = '<b>' . mb_h($k) . ':</b> ' . mb_h($v); $plain[] = "$k: $v";
+    $lines[] = '<b>' . mb_h(mb_uz($k)) . ':</b> ' . mb_h(mb_uz($v)); $plain[] = "$k: $v";
 }
 if (!$lines) out(false, 400);
-$text = '📩 <b>' . mb_h($subject) . "</b>\n\n" . implode("\n", $lines) . "\n\n🕒 " . date('d.m.Y H:i') . ' · mosbhar.com' .
-        ($email ? "\n↩️ <i>Ответьте на это сообщение — ответ уйдёт клиенту на $email</i>" : "\n📞 <i>Email не указан — свяжитесь по телефону</i>");
+$text = '📩 <b>' . mb_h(mb_uz($subject)) . "</b>\n\n" . implode("\n", $lines) . "\n\n🕒 " . date('d.m.Y H:i') . ' · mosbhar.com' .
+        ($email ? mb_t("\n↩️ <i>Ответьте на это сообщение — ответ уйдёт клиенту на $email</i>", "\n↩️ <i>Shu xabarga javob yozing — javob mijozga $email manziliga boradi</i>") : mb_t("\n📞 <i>Email не указан — свяжитесь по телефону</i>", "\n📞 <i>Email ko'rsatilmagan — telefon orqali bog'laning</i>"));
 $sent = mb_post($text, $email ? ['email' => $email, 'subject' => $subject] : null);
 if (!$sent) $sent = mb_mail($MB_FROM, $subject, implode("\n", $plain), $email ?: null);
 out($sent, $sent ? 200 : 500);

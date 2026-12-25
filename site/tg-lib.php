@@ -8,6 +8,17 @@ $MB_FROM = 'info@mosbhar.com';
 $mb_cfg = is_file($MB_CFG) ? (include $MB_CFG) : [];
 $MB_TOKEN = trim($mb_cfg['token'] ?? '');
 $MB_CHATID = trim($mb_cfg['chat'] ?? '') ?: trim((string)@file_get_contents($MB_CHAT));
+// Bot tili: /home/mosbypvx/mosbhar-tg-lang.txt ichida 'uz' yoki 'ru' (fayl bo'lmasa — ru)
+$MB_LANG = trim((string)@file_get_contents("$MB_HOME/mosbhar-tg-lang.txt")) === 'uz' ? 'uz' : 'ru';
+function mb_t($ru, $uz) { global $MB_LANG; return $MB_LANG === 'uz' ? $uz : $ru; }
+function mb_uz($s) {   // saytdan kelgan ruscha matnni o'zbekchaga (faqat bot tili uz bo'lsa)
+    global $MB_LANG; static $m = null; if ($MB_LANG !== 'uz') return $s;
+    if ($m === null) $m = (include __DIR__ . '/tg-uzmap.php') ?: [];
+    if (isset($m[$s])) return $m[$s];
+    foreach (['MosBhar: заявка с сайта' => 'MosBhar: saytdan ariza', 'MosBhar: обратный звонок' => "MosBhar: qayta qo'ng'iroq", 'MosBhar: заказ работников' => 'MosBhar: ishchilar buyurtmasi', 'Заявка с сайта MosBhar' => 'MosBhar saytidan ariza'] as $a => $b)
+        if (strpos($s, $a) === 0) return $b . substr($s, strlen($a));
+    return $s;
+}
 function mb_secret() { global $MB_TOKEN; return substr(hash('sha256', 'mbhook' . $MB_TOKEN), 0, 48); }
 function tg($method, $params) {
     global $MB_TOKEN; if (!$MB_TOKEN) return null;

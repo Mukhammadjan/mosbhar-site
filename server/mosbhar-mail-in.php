@@ -6,7 +6,7 @@ $raw = stream_get_contents(STDIN); if (!$raw) exit(0);
 [$head, $body] = array_pad(preg_split("/\r?\n\r?\n/", $raw, 2), 2, '');
 $head = preg_replace("/\r?\n[ \t]+/", ' ', $head);
 $hd = function ($n) use ($head) { return preg_match('/^' . $n . ':\s*(.*)$/mi', $head, $x) ? trim(iconv_mime_decode($x[1], 2, 'UTF-8')) : ''; };
-$from = $hd('From'); $subj = $hd('Subject') ?: '(без темы)';
+$from = $hd('From'); $subj = $hd('Subject') ?: mb_t('(без темы)', '(mavzusiz)');
 preg_match('/[\w.+\-]+@[\w\-]+\.[\w.\-]+/', $hd('Reply-To') ?: $from, $em); $email = strtolower($em[0] ?? '');
 if (!$email || preg_match('/mosbhar\.com$|mailer-daemon|no-?reply/i', $email)) exit(0);   // o'zimizniki va avtomatik xatlar
 function part_text($ct, $te, $b) {
@@ -35,7 +35,7 @@ $text = find_text($hd('Content-Type'), $hd('Content-Transfer-Encoding'), $body);
 $text = preg_split('/\r?\n(On .+wrote:|-----Original Message|.{0,80}пишет:|>)/u', $text, 2)[0];   // eski iqtibosni kesish
 $text = trim(preg_replace("/\n{3,}/", "\n\n", str_replace("\r", '', $text)));
 if (mb_strlen($text) > 3000) $text = mb_substr($text, 0, 3000) . '…';
-$att = preg_match('/Content-Disposition:\s*attachment/i', $raw) ? "\n📎 <i>Во вложении есть файлы — откройте письмо в Webmail</i>" : '';
-mb_post("✉️ <b>Письмо на info@mosbhar.com</b>\n<b>От:</b> " . mb_h($from) . "\n<b>Тема:</b> " . mb_h($subj) . "\n\n" . mb_h($text) . $att .
-        "\n\n↩️ <i>Ответьте на это сообщение — ответ уйдёт на $email</i>", ['email' => $email, 'subject' => $subj]);
+$att = preg_match('/Content-Disposition:\s*attachment/i', $raw) ? mb_t("\n📎 <i>Во вложении есть файлы — откройте письмо в Webmail</i>", "\n📎 <i>Xatda ilova fayllar bor — Webmail'da oching</i>") : '';
+mb_post(mb_t("✉️ <b>Письмо на info@mosbhar.com</b>\n<b>От:</b> ", "✉️ <b>info@mosbhar.com ga xat</b>\n<b>Kimdan:</b> ") . mb_h($from) . mb_t("\n<b>Тема:</b> ", "\n<b>Mavzu:</b> ") . mb_h($subj) . "\n\n" . mb_h($text) . $att .
+        mb_t("\n\n↩️ <i>Ответьте на это сообщение — ответ уйдёт на $email</i>", "\n\n↩️ <i>Shu xabarga javob yozing — javob $email manziliga boradi</i>"), ['email' => $email, 'subject' => $subj]);
 exit(0);
