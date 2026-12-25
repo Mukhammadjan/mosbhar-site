@@ -1,9 +1,11 @@
 <?php
+date_default_timezone_set('Europe/Moscow');   // vaqt Moskva bo'yicha
 // MosBhar Telegram <-> email ko'prigi: umumiy funksiyalar. Sozlamalar sayt papkasidan tashqarida.
 $MB_HOME = '/home/mosbypvx';
 $MB_CFG  = "$MB_HOME/mosbhar-tg.php";          // <?php return ['token'=>'...','chat'=>''];
 $MB_CHAT = "$MB_HOME/mosbhar-tg-chat.txt";
 $MB_MAP  = "$MB_HOME/mosbhar-tg-map.json";     // telegram message_id -> mijoz emaili
+$MB_LOG  = "$MB_HOME/mosbhar-tg-log.json";     // barcha arizalar va xatlar (statistika uchun)
 $MB_FROM = 'info@mosbhar.com';
 $mb_cfg = is_file($MB_CFG) ? (include $MB_CFG) : [];
 $MB_TOKEN = trim($mb_cfg['token'] ?? '');
@@ -36,12 +38,40 @@ function mb_map_put($mid, $rec) {
     ftruncate($f, 0); rewind($f); fwrite($f, json_encode($m, JSON_UNESCAPED_UNICODE)); flock($f, LOCK_UN); fclose($f);
 }
 function mb_h($s) { return htmlspecialchars((string)$s, ENT_QUOTES | ENT_HTML5, 'UTF-8'); }
-function mb_post($text, $rec = null) {   // guruhga xabar; email bo'lsa javob uchun eslab qoladi
-    global $MB_CHATID; if (!$MB_CHATID) return false;
+// ---------- jurnal (arizalar, xatlar) ----------
+function mb_log_edit($fn) {   // $fn(&$log) — qulf bilan o'zgartirish; qaytargan qiymatini qaytaradi
+    global $MB_LOG; $f = fopen($MB_LOG, 'c+'); if (!$f) return null; flock($f, LOCK_EX);
+    $log = json_decode(stream_get_contents($f), true) ?: ['n' => 0, 'items' => []];
+    $ret = $fn($log);
+    if (count($log['items']) > 5000) $log['items'] = array_slice($log['items'], -5000, null, true);
+    ftruncate($f, 0); rewind($f); fwrite($f, json_encode($log, JSON_UNESCAPED_UNICODE)); flock($f, LOCK_UN); fclose($f);
+    return $ret;
+}
+function mb_log_all() { global $MB_LOG; return (@json_decode(@file_get_contents($MB_LOG), true) ?: ['items' => []])['items']; }
+function mb_log_get($id) { return mb_log_all()[(string)$id] ?? null; }
+function mb_log_set($id, $patch) { return mb_log_edit(function (&$l) use ($id, $patch) { if (!isset($l['items'][(string)$id])) return null; $l['items'][(string)$id] = array_merge($l['items'][(string)$id], $patch); return $l['items'][(string)$id]; }); }
+$MB_ST = ['new' => ['🆕', 'Новая', 'Yangi'], 'work' => ['🟡', 'В работе', 'Ishda'], 'done' => ['✅', 'Закрыта', 'Bajarildi'], 'rej' => ['❌', 'Отказ', 'Rad etildi']];
+function mb_st($s) { global $MB_ST; $x = $MB_ST[$s] ?? $MB_ST['new']; return $x[0] . ' ' . mb_t($x[1], $x[2]); }
+function mb_kb($id, $cur) {   // holat tugmalari
+    global $MB_ST; $row = [];
+    foreach (['work', 'done', 'rej'] as $s) $row[] = ['text' => ($cur === $s ? '• ' : '') . $MB_ST[$s][0] . ' ' . mb_t($MB_ST[$s][1], $MB_ST[$s][2]), 'callback_data' => "st:$id:$s"];
+    return ['inline_keyboard' => [$row]];
+}
+function mb_send($text, $kb = null, $reply_to = null) {
+    global $MB_CHATID; if (!$MB_CHATID) return null;
     if (mb_strlen($text) > 4000) $text = mb_substr($text, 0, 3990) . '…';
-    $r = tg('sendMessage', ['chat_id' => $MB_CHATID, 'text' => $text, 'parse_mode' => 'HTML', 'disable_web_page_preview' => true]);
-    if (!empty($r['ok']) && $rec) mb_map_put($r['result']['message_id'], $rec);
-    return !empty($r['ok']);
+    $p = ['chat_id' => $MB_CHATID, 'text' => $text, 'parse_mode' => 'HTML', 'disable_web_page_preview' => true];
+    if ($kb) $p['reply_markup'] = $kb; if ($reply_to) $p['reply_to_message_id'] = $reply_to;
+    $r = tg('sendMessage', $p); return !empty($r['ok']) ? $r['result']['message_id'] : null;
+}
+// Yangi ariza/xat: jurnalga yozadi, Telegramga yuboradi, javob uchun message_id ni eslab qoladi
+function mb_post($text, $rec = null, $item = null) {
+    $id = null;
+    if ($item) $id = mb_log_edit(function (&$l) use ($item, $text) { $id = ++$l['n']; $l['items'][(string)$id] = $item + ['id' => $id, 't' => time(), 'status' => 'new', 'html' => $text, 'replies' => 0]; return $id; });
+    $mid = mb_send(($id ? "#$id · " : '') . $text, $id ? mb_kb($id, 'new') : null);
+    if ($mid && $id) mb_log_set($id, ['mid' => $mid]);
+    if ($mid && $rec) mb_map_put($mid, $rec + ['id' => $id]);
+    return (bool)$mid;
 }
 function mb_mail($to, $subject, $body, $replyTo = null) {
     global $MB_FROM;

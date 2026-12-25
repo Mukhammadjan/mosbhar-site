@@ -37,5 +37,6 @@ $text = trim(preg_replace("/\n{3,}/", "\n\n", str_replace("\r", '', $text)));
 if (mb_strlen($text) > 3000) $text = mb_substr($text, 0, 3000) . '…';
 $att = preg_match('/Content-Disposition:\s*attachment/i', $raw) ? mb_t("\n📎 <i>Во вложении есть файлы — откройте письмо в Webmail</i>", "\n📎 <i>Xatda ilova fayllar bor — Webmail'da oching</i>") : '';
 mb_post(mb_t("✉️ <b>Письмо на info@mosbhar.com</b>\n<b>От:</b> ", "✉️ <b>info@mosbhar.com ga xat</b>\n<b>Kimdan:</b> ") . mb_h($from) . mb_t("\n<b>Тема:</b> ", "\n<b>Mavzu:</b> ") . mb_h($subj) . "\n\n" . mb_h($text) . $att .
-        mb_t("\n\n↩️ <i>Ответьте на это сообщение — ответ уйдёт на $email</i>", "\n\n↩️ <i>Shu xabarga javob yozing — javob $email manziliga boradi</i>"), ['email' => $email, 'subject' => $subj]);
+        mb_t("\n\n↩️ <i>Ответьте на это сообщение — ответ уйдёт на $email</i>", "\n\n↩️ <i>Shu xabarga javob yozing — javob $email manziliga boradi</i>"), ['email' => $email, 'subject' => $subj],
+        ['type' => 'mail', 'subj' => $subj, 'name' => $from, 'email' => $email, 'text' => mb_substr($text, 0, 300)]);
 exit(0);
