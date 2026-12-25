@@ -83,8 +83,8 @@ function stats() {
 }
 function help() {
     mb_send(mb_t(
-        "❓ <b>Как пользоваться</b>\n\n• Новая заявка с сайта или письмо на info@ приходит сюда.\n• <b>Ответить клиенту по email:</b> нажмите «Ответить» на сообщение и напишите текст — письмо уйдёт от info@mosbhar.com.\n• Кнопки под заявкой меняют статус: 🟡 В работе, ✅ Закрыта, ❌ Отказ.\n• /menu — меню, /new — новые, /list — последние, /stats — статистика, /find текст — поиск, /export — Excel.",
-        "❓ <b>Qanday ishlatiladi</b>\n\n• Saytdan yangi ariza yoki info@ ga xat kelsa, shu yerga tushadi.\n• <b>Mijozga email orqali javob:</b> xabarni bosib «Ответить / Reply» qiling va matn yozing — xat info@mosbhar.com nomidan ketadi.\n• Ariza tagidagi tugmalar holatni o'zgartiradi: 🟡 Ishda, ✅ Bajarildi, ❌ Rad etildi.\n• /menu — menyu, /new — yangilar, /list — oxirgilar, /stats — statistika, /find matn — qidirish, /export — Excel."),
+        "❓ <b>Как пользоваться</b>\n\n• Новая заявка с сайта или письмо на info@ приходит сюда.\n• <b>Ответить клиенту по email:</b> нажмите «Ответить» на сообщение и напишите текст — письмо уйдёт от info@mosbhar.com. Можно прикрепить фото или файл.\n• Кнопки под заявкой меняют статус: 🟡 В работе, ✅ Закрыта, ❌ Отказ.\n• /menu — меню, /new — новые, /list — последние, /stats — статистика, /find текст — поиск, /export — Excel.",
+        "❓ <b>Qanday ishlatiladi</b>\n\n• Saytdan yangi ariza yoki info@ ga xat kelsa, shu yerga tushadi.\n• <b>Mijozga email orqali javob:</b> xabarni bosib «Ответить / Reply» qiling va matn yozing — xat info@mosbhar.com nomidan ketadi. Rasm yoki fayl ham biriktirsa bo'ladi.\n• Ariza tagidagi tugmalar holatni o'zgartiradi: 🟡 Ishda, ✅ Bajarildi, ❌ Rad etildi.\n• /menu — menyu, /new — yangilar, /list — oxirgilar, /stats — statistika, /find matn — qidirish, /export — Excel."),
         ['inline_keyboard' => [[['text' => '🏠 ' . mb_t('Меню', 'Menyu'), 'callback_data' => 'menu']]]]);
 }
 
@@ -119,6 +119,9 @@ if ((string)$m['chat']['id'] !== $MB_CHATID) {   // begona odam
 }
 if (!empty($m['migrate_to_chat_id'])) { mb_save_chat($m['migrate_to_chat_id']); exit('{}'); }
 $txt = trim($m['text'] ?? $m['caption'] ?? ''); $re = $m['reply_to_message'] ?? null;
+$tgfiles = [];   // javobga biriktirilgan rasm/fayl
+if (!empty($m['photo'])) { $ph = end($m['photo']); $tgfiles[] = [$ph['file_id'], 'photo_' . date('Ymd_His') . '.jpg', 'image/jpeg']; }
+foreach (['document', 'video', 'audio', 'voice', 'animation'] as $k) if (!empty($m[$k])) $tgfiles[] = [$m[$k]['file_id'], $m[$k]['file_name'] ?? ($k . '_' . date('Ymd_His') . ($k === 'voice' ? '.ogg' : '')), $m[$k]['mime_type'] ?? ''];
 
 if (!$re && $txt !== '' && $txt[0] === '/') {
     $cmd = strtolower(preg_replace('/@\w+$/', '', strtok($txt, ' '))); $arg = trim(substr($txt, strlen(strtok($txt, ' '))));
@@ -143,8 +146,10 @@ if (!$re && $txt !== '' && $txt[0] === '/') {
 }
 
 // javob -> email
-if (!$re || $txt === '' || empty($re['from']['is_bot'])) exit('{}');
+if (!$re || ($txt === '' && !$tgfiles) || empty($re['from']['is_bot'])) exit('{}');
 $rec = mb_map_get($re['message_id']);
 if (!$rec) { mb_send(mb_t('⚠️ У этого сообщения нет email клиента — ответ не отправлен.', "⚠️ Bu xabarda mijoz emaili yo'q — javob yuborilmadi."), null, $m['message_id']); exit('{}'); }
-mb_reply($rec['id'] ?? null, $rec['email'], $rec['subject'] ?? 'Заявка', $txt, who($m['from']), $m['message_id']);
+$files = []; foreach ($tgfiles as [$fid, $fn, $fm]) { $f = tg_download($fid, $fn, $fm); if ($f) $files[] = $f; }
+if ($tgfiles && count($files) < count($tgfiles)) mb_send(mb_t('⚠️ Файл больше 20 МБ — Telegram не даёт его скачать. Отправьте через приложение.', "⚠️ Fayl 20 MB dan katta — Telegram uni yuklab berolmaydi. Ilova orqali yuboring."), null, $m['message_id']);
+mb_reply($rec['id'] ?? null, $rec['email'], $rec['subject'] ?? 'Заявка', $txt, who($m['from']), $m['message_id'], $files);
 exit('{}');

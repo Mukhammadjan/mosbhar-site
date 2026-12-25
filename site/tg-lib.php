@@ -75,26 +75,157 @@ function mb_post($text, $rec = null, $item = null) {
     if ($mid && $rec) mb_map_put($mid, $rec + ['id' => $id]);
     return (bool)$mid;
 }
-// Javob: mijozga email + jurnal (thread) + chatga tasdiq
-function mb_reply($id, $email, $subject, $text, $by, $reply_to = null) {
+// ---------- fayllar ----------
+$MB_FILES = "$MB_HOME/mosbhar-files";   // sayt papkasidan tashqarida
+function mb_store_file($name, $data, $mime = '') {
+    global $MB_FILES; $dir = date('Ym'); @mkdir("$MB_FILES/$dir", 0750, true);
+    $name = trim(preg_replace('/[\x00-\x1f\/\\\\:*?"<>|]+/u', '_', $name)) ?: 'file';
+    if (mb_strlen($name) > 120) $name = mb_substr($name, -120);
+    $key = $dir . '/' . bin2hex(random_bytes(6)) . '_' . $name;
+    if (file_put_contents("$MB_FILES/$key", $data) === false) return null;
+    if (!$mime) $mime = (function_exists('finfo_open') ? @finfo_buffer(finfo_open(FILEINFO_MIME_TYPE), $data) : '') ?: 'application/octet-stream';
+    return ['k' => $key, 'n' => $name, 's' => strlen($data), 'm' => $mime];
+}
+function mb_file_path($key) { global $MB_FILES; if (!preg_match('#^\d{6}/[0-9a-f]{12}_[^/]+$#u', $key)) return null; $p = "$MB_FILES/$key"; return is_file($p) ? $p : null; }
+function mb_file_sig($key, $exp) { global $MB_TOKEN; return substr(hash_hmac('sha256', "$key|$exp", 'mbfile' . $MB_TOKEN), 0, 32); }
+function mb_file_url($key, $ttl = 7 * 86400) { $exp = time() + $ttl; return 'https://mosbhar.com/tg-api.php?f=' . rawurlencode($key) . "&e=$exp&s=" . mb_file_sig($key, $exp); }
+function tg_file($path, $name, $mime, $caption = '', $reply_to = null) {   // faylni Telegramga yuborish
+    global $MB_TOKEN, $MB_CHATID; if (!$MB_TOKEN || !$MB_CHATID || filesize($path) > 49 * 1048576) return false;
+    $photo = preg_match('#^image/(jpeg|png|webp)$#', $mime) && filesize($path) < 9 * 1048576;
+    $p = ['chat_id' => $MB_CHATID, 'caption' => mb_substr($caption, 0, 1000), ($photo ? 'photo' : 'document') => new CURLFile($path, $mime, $name)];
+    if ($reply_to) $p['reply_to_message_id'] = $reply_to;
+    $ch = curl_init("https://api.telegram.org/bot$MB_TOKEN/" . ($photo ? 'sendPhoto' : 'sendDocument'));
+    curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => 1, CURLOPT_POST => 1, CURLOPT_TIMEOUT => 60, CURLOPT_POSTFIELDS => $p]);
+    $r = json_decode((string)curl_exec($ch), true); curl_close($ch); return !empty($r['ok']);
+}
+function tg_download($file_id, $name = null, $mime = '') {   // Telegramdagi faylni yuklab olish (20 MB gacha)
+    global $MB_TOKEN; $f = tg('getFile', ['file_id' => $file_id]); $fp = $f['result']['file_path'] ?? null; if (!$fp) return null;
+    $ch = curl_init("https://api.telegram.org/file/bot$MB_TOKEN/$fp"); curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => 1, CURLOPT_TIMEOUT => 60]);
+    $d = curl_exec($ch); curl_close($ch); if (!$d) return null;
+    return mb_store_file($name ?: basename($fp), $d, $mime);
+}
+function mb_fsize($b) { return $b > 1048576 ? round($b / 1048576, 1) . ' MB' : max(1, round($b / 1024)) . ' KB'; }
+
+// ---------- MIME (kelgan xatlarni o'qish) ----------
+function mb_hdecode($s) { return trim((string)@iconv_mime_decode($s, ICONV_MIME_DECODE_CONTINUE_ON_ERROR, 'UTF-8')); }
+function mb_split_msg($raw) {
+    $raw = str_replace("\r\n", "\n", $raw); $p = strpos($raw, "\n\n");
+    $h = $p === false ? $raw : substr($raw, 0, $p); $b = $p === false ? '' : substr($raw, $p + 2);
+    $h = preg_replace("/\n[ \t]+/", ' ', $h); $H = [];
+    foreach (explode("\n", $h) as $l) if (preg_match('/^([\w-]+):\s*(.*)$/', $l, $m)) { $k = strtolower($m[1]); $H[$k] = isset($H[$k]) ? $H[$k] : $m[2]; }
+    return [$H, $b];
+}
+function mb_hparam($v, $name) {   // Content-Type/Disposition parametri (RFC 2231 ham)
+    if (preg_match('/' . $name . '\*=([^;]+)/i', $v, $m)) { $x = trim($m[1], " \"'"); if (preg_match("/^([\w-]+)''(.*)$/", $x, $y)) return @iconv($y[1], 'UTF-8//IGNORE', rawurldecode($y[2])) ?: rawurldecode($y[2]); return rawurldecode($x); }
+    if (preg_match_all('/' . $name . '\*\d+\*?=("?)([^";]*)\1/i', $v, $m)) { $x = implode('', $m[2]); if (preg_match("/^([\w-]+)''(.*)$/", $x, $y)) return @iconv($y[1], 'UTF-8//IGNORE', rawurldecode($y[2])) ?: rawurldecode($y[2]); return mb_hdecode($x); }
+    if (preg_match('/' . $name . '="([^"]*)"/i', $v, $m) || preg_match('/' . $name . '=([^;\s]+)/i', $v, $m)) return mb_hdecode($m[1]);
+    return '';
+}
+function mb_decode_body($b, $te) {
+    $te = strtolower(trim($te));
+    if ($te === 'base64') return base64_decode(preg_replace('/\s+/', '', $b));
+    if ($te === 'quoted-printable') return quoted_printable_decode($b);
+    return $b;
+}
+function mb_to_utf8($s, $ct) { $cs = mb_hparam($ct, 'charset') ?: 'UTF-8'; if (strcasecmp($cs, 'UTF-8') && strcasecmp($cs, 'us-ascii')) $s = @iconv($cs, 'UTF-8//IGNORE', $s) ?: $s; return $s; }
+function mb_html2text($h) {
+    $h = preg_replace('#<(script|style|head)[^>]*>.*?</\1>#is', '', $h);
+    $h = preg_replace('#<(br|/p|/div|/tr|/h\d|/li)[^>]*>#i', "\n", $h); $h = preg_replace('#<li[^>]*>#i', '• ', $h);
+    return trim(preg_replace("/\n{3,}/", "\n\n", preg_replace('/[ \t]+/', ' ', html_entity_decode(strip_tags($h), ENT_QUOTES | ENT_HTML5, 'UTF-8'))));
+}
+function mb_parse_mime($raw) {   // -> ['h'=>headers, 'text'=>..., 'files'=>[[name,mime,data],...]]
+    $out = ['text' => '', 'html' => '', 'files' => []];
+    $walk = function ($raw, $depth) use (&$walk, &$out) {
+        [$H, $b] = mb_split_msg($raw); $ct = $H['content-type'] ?? 'text/plain'; $cd = $H['content-disposition'] ?? ''; $te = $H['content-transfer-encoding'] ?? '';
+        if ($depth > 8) return $H;
+        if (preg_match('#^multipart/#i', $ct) && ($bd = mb_hparam($ct, 'boundary')) !== '') {
+            $parts = preg_split('/^--' . preg_quote($bd, '/') . '(--)?[ \t]*$/m', $b);
+            array_shift($parts); foreach ($parts as $p) { $p = ltrim($p, "\n"); if (trim($p) !== '') $walk($p, $depth + 1); }
+            return $H;
+        }
+        if (preg_match('#^message/rfc822#i', $ct)) { $walk(mb_decode_body($b, $te), $depth + 1); return $H; }
+        $fn = mb_hparam($cd, 'filename') ?: mb_hparam($ct, 'name');
+        $mime = strtolower(trim(explode(';', $ct)[0]));
+        if ($fn !== '' || preg_match('/^attachment/i', $cd) || !preg_match('#^text/#', $mime)) {
+            $data = mb_decode_body($b, $te);
+            if (strlen($data) > 0) $out['files'][] = [$fn ?: ('file.' . (explode('/', $mime)[1] ?? 'bin')), $mime, $data];
+        } elseif ($mime === 'text/html') { if ($out['html'] === '') $out['html'] = mb_to_utf8(mb_decode_body($b, $te), $ct); }
+        else { if ($out['text'] === '') $out['text'] = mb_to_utf8(mb_decode_body($b, $te), $ct); }
+        return $H;
+    };
+    $out['h'] = $walk($raw, 0);
+    if (trim($out['text']) === '' && $out['html'] !== '') $out['text'] = mb_html2text($out['html']);
+    $out['text'] = trim(str_replace("\r", '', $out['text']));
+    return $out;
+}
+
+// ---------- xat yuborish ----------
+function mb_addr_list($s) { preg_match_all('/[\w.+\-]+@[\w\-]+(\.[\w\-]+)+/', (string)$s, $m); return array_values(array_unique(array_map('strtolower', $m[0]))); }
+function mb_enc($s) { return '=?UTF-8?B?' . base64_encode($s) . '?='; }
+function mb_mail($to, $subject, $body, $replyTo = null, $files = [], $cc = '') {
+    global $MB_FROM, $MB_HOME;
+    $toL = mb_addr_list($to); $ccL = mb_addr_list($cc); if (!$toL) return false;
+    $sign = "\n\n--\nMosBhar International\n+7 964 572-81-77 · info@mosbhar.com · https://mosbhar.com\n";
+    $text = rtrim($body) . (strpos($body, 'MosBhar International') === false ? $sign : '');
+    $html = '<div style="font-family:Arial,sans-serif;font-size:14px;line-height:1.5;color:#1a1a1a">' . nl2br(mb_h(rtrim($body))) .
+            '<br><br><table style="border-top:2px solid #c9a24a;padding-top:8px;font-size:12.5px;color:#555"><tr><td><b style="color:#0e2a47">MosBhar International</b><br>+7 964 572-81-77 · <a href="mailto:info@mosbhar.com">info@mosbhar.com</a> · <a href="https://mosbhar.com">mosbhar.com</a></td></tr></table></div>';
+    $mid = '<' . bin2hex(random_bytes(8)) . '@mosbhar.com>';
+    $alt = 'alt_' . bin2hex(random_bytes(6));
+    $altPart = "Content-Type: multipart/alternative; boundary=\"$alt\"\r\n\r\n" .
+        "--$alt\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n" . chunk_split(base64_encode($text)) .
+        "--$alt\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n" . chunk_split(base64_encode($html)) . "--$alt--\r\n";
+    $valid = array_values(array_filter($files, fn($f) => !empty($f['k']) && mb_file_path($f['k'])));
+    if ($valid) {
+        $mx = 'mix_' . bin2hex(random_bytes(6)); $ctype = "multipart/mixed; boundary=\"$mx\""; $body = "--$mx\r\n" . $altPart;
+        foreach ($valid as $f) { $n = $f['n']; $nm = preg_match('/^[\x20-\x7e]+$/', $n) ? '"' . addcslashes($n, '"\\') . '"' : mb_enc($n);
+            $body .= "--$mx\r\nContent-Type: " . ($f['m'] ?: 'application/octet-stream') . "; name=$nm\r\nContent-Transfer-Encoding: base64\r\nContent-Disposition: attachment; filename=$nm" .
+                     (preg_match('/^[\x20-\x7e]+$/', $n) ? '' : "; filename*=UTF-8''" . rawurlencode($n)) . "\r\n\r\n" . chunk_split(base64_encode(file_get_contents(mb_file_path($f['k'])))); }
+        $body .= "--$mx--\r\n";
+    } else { [$ctype, $body] = ["multipart/alternative; boundary=\"$alt\"", substr($altPart, strpos($altPart, "\r\n\r\n") + 4)]; }
+    $hdr = "MIME-Version: 1.0\r\nContent-Type: $ctype\r\nFrom: " . mb_enc('MosBhar International') . " <$MB_FROM>\r\nReply-To: " . ($replyTo ?: $MB_FROM) . "\r\nMessage-ID: $mid\r\n" .
+           ($ccL ? 'Cc: ' . implode(', ', $ccL) . "\r\n" : '') . 'Date: ' . date('r') . "\r\n";
+    $ok = mail(implode(', ', $toL), mb_enc($subject), $body, $hdr, '-f' . $MB_FROM);
+    if ($ok) {   // Webmail'dagi "Yuborilgan" papkasiga nusxa
+        $sent = "$MB_HOME/mail/mosbhar.com/info/.Sent";
+        if (is_dir("$sent/cur")) @file_put_contents("$sent/cur/" . time() . '.' . bin2hex(random_bytes(4)) . '.mosbhar:2,S',
+            'To: ' . implode(', ', $toL) . "\r\nSubject: " . mb_enc($subject) . "\r\n" . $hdr . "\r\n" . $body);
+    }
+    return $ok;
+}
+// Mavjud yozuvga javob (Telegram yoki ilovadan)
+function mb_reply($id, $email, $subject, $text, $by, $reply_to = null, $files = [], $cc = '') {
     global $MB_CHATID; $it = $id ? mb_log_get($id) : null;
-    $subj = $subject ?: 'MosBhar'; if (!preg_match('/^re:/i', $subj)) $subj = 'Re: ' . $subj;
-    $ok = mb_mail($email, $subj, $text . "\n\n--\nMosBhar International\n+7 964 572-81-77 · info@mosbhar.com · https://mosbhar.com\n");
+    $subj = $subject ?: 'MosBhar'; if (!preg_match('/^(re|fw|fwd):/i', $subj)) $subj = 'Re: ' . $subj;
+    $ok = mb_mail($email, $subj, $text, null, $files, $cc);
     if ($ok && $it) {
-        $th = $it['thread'] ?? []; $th[] = ['dir' => 'out', 't' => time(), 'by' => $by, 'text' => mb_substr($text, 0, 4000)];
-        mb_log_set($id, ['thread' => $th, 'replies' => ($it['replies'] ?? 0) + 1, 'by' => $by, 'unread' => 0] + (empty($it['ans_t']) ? ['ans_t' => time()] : []) + ($it['status'] === 'new' ? ['status' => 'work'] : []));
+        $th = $it['thread'] ?? []; $th[] = ['dir' => 'out', 't' => time(), 'by' => $by, 'text' => mb_substr($text, 0, 8000), 'files' => $files, 'to' => $email, 'cc' => $cc, 'subj' => $subj];
+        mb_log_set($id, ['thread' => $th, 'replies' => ($it['replies'] ?? 0) + 1, 'by' => $by, 'unread' => 0, 'last_t' => time()] + (empty($it['ans_t']) ? ['ans_t' => time()] : []) + ($it['status'] === 'new' ? ['status' => 'work'] : []));
         if ($it['status'] === 'new' && !empty($it['mid'])) tg('editMessageReplyMarkup', ['chat_id' => $MB_CHATID, 'message_id' => $it['mid'], 'reply_markup' => mb_kb($id, 'work')]);
     }
+    $fl = $files ? "\n📎 " . implode(', ', array_map(fn($f) => $f['n'], $files)) : '';
     mb_send(($ok ? mb_t("✅ Отправлено на $email", "✅ $email manziliga yuborildi") : mb_t("❌ Не удалось отправить на $email", "❌ $email manziliga yuborib bo'lmadi")) . ' (' . mb_h($by) . ')' .
-        ($reply_to ? '' : "\n" . ($id ? "#$id · " : '') . mb_h(mb_substr($text, 0, 300))), null, $reply_to ?: ($it['mid'] ?? null));
+        ($reply_to ? mb_h($fl) : "\n" . ($id ? "#$id · " : '') . mb_h(mb_substr($text, 0, 300)) . mb_h($fl)), null, $reply_to ?: ($it['mid'] ?? null));
     return $ok;
+}
+// Yangi xat (hamkorlarga va boshqalarga)
+function mb_new_mail($to, $cc, $subject, $text, $by, $files = []) {
+    $toL = mb_addr_list($to); if (!$toL || trim($subject . $text) === '') return null;
+    $ok = mb_mail(implode(', ', $toL), $subject ?: '(без темы)', $text, null, $files, $cc); if (!$ok) return null;
+    $id = mb_log_edit(function (&$l) use ($toL, $cc, $subject, $text, $by, $files) { $id = ++$l['n'];
+        $l['items'][(string)$id] = ['id' => $id, 'type' => 'out', 't' => time(), 'last_t' => time(), 'status' => 'work', 'subj' => $subject, 'email' => $toL[0], 'name' => implode(', ', $toL), 'by' => $by, 'replies' => 1, 'ans_t' => time(),
+            'thread' => [['dir' => 'out', 't' => time(), 'by' => $by, 'text' => mb_substr($text, 0, 8000), 'files' => $files, 'to' => implode(', ', $toL), 'cc' => $cc, 'subj' => $subject]], 'html' => '']; return $id; });
+    $fl = $files ? "\n📎 " . implode(', ', array_map(fn($f) => $f['n'], $files)) : '';
+    $mid = mb_send("#$id · 📤 <b>" . mb_t('Отправлено письмо', 'Xat yuborildi') . '</b> (' . mb_h($by) . ")\n<b>" . mb_t('Кому', 'Kimga') . ':</b> ' . mb_h(implode(', ', $toL)) .
+        "\n<b>" . mb_t('Тема', 'Mavzu') . ':</b> ' . mb_h($subject) . "\n\n" . mb_h(mb_substr($text, 0, 600)) . mb_h($fl), mb_kb($id, 'work'));
+    if ($mid) { mb_log_set($id, ['mid' => $mid]); mb_map_put($mid, ['email' => $toL[0], 'subject' => $subject, 'id' => $id]); }
+    return $id;
 }
 function mb_find_by_email($email) {   // shu email bilan oxirgi yozuv
     $email = strtolower($email); $best = null;
-    foreach (mb_log_all() as $it) if (strtolower($it['email'] ?? '') === $email) $best = $it;
+    foreach (mb_log_all() as $it) if (strtolower($it['email'] ?? '') === $email || in_array($email, mb_addr_list($it['name'] ?? ''))) $best = $it;
     return $best;
 }
-function tname($t) { return ['lead' => mb_t('Заявка', 'Ariza'), 'call' => mb_t('Звонок', "Qo'ng'iroq"), 'mail' => mb_t('Письмо', 'Xat')][$t] ?? $t; }
+function tname($t) { return ['lead' => mb_t('Заявка', 'Ariza'), 'call' => mb_t('Звонок', "Qo'ng'iroq"), 'mail' => mb_t('Письмо', 'Xat'), 'out' => mb_t('Исходящее', 'Chiquvchi')][$t] ?? $t; }
 function export_csv() {
     global $MB_TOKEN, $MB_CHATID; $all = mb_log_all();
     $tmp = tempnam(sys_get_temp_dir(), 'mb'); $f = fopen($tmp, 'w'); fwrite($f, "\xEF\xBB\xBF");
@@ -106,10 +237,4 @@ function export_csv() {
         'chat_id' => $MB_CHATID, 'caption' => '📤 ' . mb_t('Все заявки и письма', 'Barcha arizalar va xatlar') . ' (' . count($all) . ')',
         'document' => new CURLFile($tmp, 'text/csv', 'mosbhar-arizalar-' . date('Y-m-d') . '.csv')]]);
     curl_exec($ch); curl_close($ch); @unlink($tmp);
-}
-function mb_mail($to, $subject, $body, $replyTo = null) {
-    global $MB_FROM;
-    $h = "MIME-Version: 1.0\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: 8bit\r\n" .
-         "From: =?UTF-8?B?" . base64_encode('MosBhar International') . "?= <$MB_FROM>\r\nReply-To: " . ($replyTo ?: $MB_FROM) . "\r\n";
-    return mail($to, '=?UTF-8?B?' . base64_encode($subject) . '?=', $body, $h, '-f' . $MB_FROM);
 }
