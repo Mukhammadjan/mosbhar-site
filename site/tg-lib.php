@@ -30,13 +30,25 @@ function tg($method, $params) {
     $r = curl_exec($ch); curl_close($ch); return $r ? json_decode($r, true) : null;
 }
 function mb_save_chat($id) { global $MB_CHAT, $MB_CHATID; $MB_CHATID = (string)$id; @file_put_contents($MB_CHAT, $MB_CHATID); }
-function mb_map_get($mid) { global $MB_MAP; $m = @json_decode(@file_get_contents($MB_MAP), true) ?: []; return $m[(string)$mid] ?? null; }
-function mb_map_put($mid, $rec) {
+// ---------- jamoa (bir nechta xodim) ----------
+// Asosiy chat: mosbhar-tg.php dagi 'chat'. Qo'shimcha xodimlar: mosbhar-tg-team.json  {"ID": {"name": "...", "u": "username"}}
+$MB_TEAM_F = "$MB_HOME/mosbhar-tg-team.json";
+$MB_CTX = null;   // joriy suhbat (kim bilan gaplashyapmiz)
+function mb_team() { global $MB_TEAM_F; return @json_decode(@file_get_contents($MB_TEAM_F), true) ?: []; }
+function mb_team_save($t) { global $MB_TEAM_F; @file_put_contents($MB_TEAM_F, json_encode($t, JSON_UNESCAPED_UNICODE | JSON_PRETTY_PRINT)); }
+function mb_chats() { global $MB_CHATID; $ids = $MB_CHATID !== '' ? [$MB_CHATID] : []; foreach (array_keys(mb_team()) as $k) $ids[] = (string)$k; return array_values(array_unique($ids)); }
+function mb_is_admin($id) { return (string)$id !== '' && in_array((string)$id, mb_chats(), true); }
+function mb_is_owner($id) { global $MB_CHATID; return (string)$id !== '' && (string)$id === $MB_CHATID; }
+// message_id har bir chatda alohida: kalit "chat:mid"
+function mb_map_get($chat, $mid) { global $MB_MAP, $MB_CHATID; $m = @json_decode(@file_get_contents($MB_MAP), true) ?: []; return $m["$chat:$mid"] ?? ((string)$chat === $MB_CHATID ? ($m[(string)$mid] ?? null) : null); }
+function mb_map_put($chat, $mid, $rec) {
     global $MB_MAP; $f = fopen($MB_MAP, 'c+'); if (!$f) return; flock($f, LOCK_EX);
-    $m = json_decode(stream_get_contents($f), true) ?: []; $m[(string)$mid] = $rec + ['t' => time()];
-    if (count($m) > 3000) $m = array_slice($m, -3000, null, true);
+    $m = json_decode(stream_get_contents($f), true) ?: []; $m["$chat:$mid"] = $rec + ['t' => time()];
+    if (count($m) > 6000) $m = array_slice($m, -6000, null, true);
     ftruncate($f, 0); rewind($f); fwrite($f, json_encode($m, JSON_UNESCAPED_UNICODE)); flock($f, LOCK_UN); fclose($f);
 }
+function mb_map_many($mids, $rec) { foreach ((array)$mids as $c => $mid) mb_map_put($c, $mid, $rec); }
+function mb_mids($it) { global $MB_CHATID; if (!$it) return []; return $it['mids'] ?? (!empty($it['mid']) && $MB_CHATID !== '' ? [$MB_CHATID => $it['mid']] : []); }
 function mb_h($s) { return htmlspecialchars((string)$s, ENT_NOQUOTES | ENT_SUBSTITUTE, 'UTF-8'); }   // Telegram HTML: faqat < > & qochiriladi
 // ---------- jurnal (arizalar, xatlar) ----------
 function mb_log_edit($fn) {   // $fn(&$log) — qulf bilan o'zgartirish; qaytargan qiymatini qaytaradi
@@ -59,24 +71,39 @@ function mb_kb($id, $cur) {   // holat tugmalari
         $row = []; foreach (['work', 'done', 'rej'] as $s) $row[] = ['text' => $MB_ST[$s][0] . ' ' . mb_t($MB_ST[$s][1], $MB_ST[$s][2]) . ($cur === $s ? ' ✓' : ''), 'callback_data' => "st:$id:$s"];
         $kb[] = $row;
     }
-    if ($MB_CHATID !== '' && $MB_CHATID[0] !== '-') $kb[] = [['text' => '📱 ' . mb_t('Открыть в приложении', 'Ilovada ochish'), 'web_app' => ['url' => "https://mosbhar.com/app/?id=$id"]]];
+    $kb[] = [['text' => '📱 ' . mb_t('Открыть в приложении', 'Ilovada ochish'), 'web_app' => ['url' => "https://mosbhar.com/app/?id=$id"]]];
     return ['inline_keyboard' => $kb];
 }
-function mb_send($text, $kb = null, $reply_to = null) {
-    global $MB_CHATID; if (!$MB_CHATID) return null;
-    if (mb_strlen($text) > 4000) $text = mb_substr($text, 0, 3990) . '…';
-    $p = ['chat_id' => $MB_CHATID, 'text' => $text, 'parse_mode' => 'HTML', 'disable_web_page_preview' => true];
-    if ($kb) $p['reply_markup'] = $kb; if ($reply_to) $p['reply_to_message_id'] = $reply_to;
-    $r = tg('sendMessage', $p); return !empty($r['ok']) ? $r['result']['message_id'] : null;
+function mb_kb_for($chat, $kb) {   // guruhlarda web_app tugmasi ishlamaydi
+    if (!$kb || (string)$chat === '' || ((string)$chat)[0] !== '-') return $kb;
+    $kb['inline_keyboard'] = array_values(array_filter(array_map(fn($r) => array_values(array_filter($r, fn($b) => empty($b['web_app']))), $kb['inline_keyboard'] ?? [])));
+    return $kb['inline_keyboard'] ? $kb : null;
 }
+// Hamma xodimlarga yuborish ($only — bitta chatga). $reply_to: [chat => mid] yoki bitta mid. Qaytaradi: [chat => mid]
+function mb_send($text, $kb = null, $reply_to = null, $only = null) {
+    $targets = $only !== null ? [(string)$only] : mb_chats(); $out = [];
+    if (mb_strlen($text) > 4000) $text = mb_substr($text, 0, 3990) . '…';
+    foreach ($targets as $c) {
+        if ($c === '') continue;
+        $p = ['chat_id' => $c, 'text' => $text, 'parse_mode' => 'HTML', 'disable_web_page_preview' => true];
+        if ($k = mb_kb_for($c, $kb)) $p['reply_markup'] = $k;
+        $rt = is_array($reply_to) ? ($reply_to[$c] ?? null) : (count($targets) === 1 ? $reply_to : null);
+        if ($rt) { $p['reply_to_message_id'] = $rt; $p['allow_sending_without_reply'] = true; }
+        $r = tg('sendMessage', $p); if (!empty($r['ok'])) $out[$c] = $r['result']['message_id'];
+    }
+    return $out;
+}
+// Faqat joriy suhbatga (bot buyruqlariga javob)
+function mb_say($text, $kb = null, $reply_to = null) { global $MB_CTX, $MB_CHATID; $r = mb_send($text, $kb, $reply_to, $MB_CTX ?: $MB_CHATID); return $r ? reset($r) : null; }
+function mb_kb_update($id, $status) { $it = mb_log_get($id); foreach (mb_mids($it) as $c => $mid) tg('editMessageReplyMarkup', ['chat_id' => $c, 'message_id' => $mid, 'reply_markup' => mb_kb_for($c, mb_kb($id, $status)) ?: ['inline_keyboard' => []]]); }
 // Yangi ariza/xat: jurnalga yozadi, Telegramga yuboradi, javob uchun message_id ni eslab qoladi
 function mb_post($text, $rec = null, $item = null) {
     $id = null;
     if ($item) $id = mb_log_edit(function (&$l) use ($item, $text) { $id = ++$l['n']; $l['items'][(string)$id] = $item + ['id' => $id, 't' => time(), 'status' => 'new', 'html' => $text, 'replies' => 0]; return $id; });
-    $mid = mb_send($text . ($id ? "\n\n<i>#$id</i>" : ''), $id ? mb_kb($id, 'new') : null);
-    if ($mid && $id) mb_log_set($id, ['mid' => $mid]);
-    if ($mid && $rec) mb_map_put($mid, $rec + ['id' => $id]);
-    return (bool)$mid;
+    $mids = mb_send($text . ($id ? "\n\n<i>#$id</i>" : ''), $id ? mb_kb($id, 'new') : null);
+    if ($mids && $id) mb_log_set($id, ['mids' => $mids, 'mid' => reset($mids)]);
+    if ($mids && $rec) mb_map_many($mids, $rec + ['id' => $id]);
+    return (bool)$mids;
 }
 // ---------- fayllar ----------
 $MB_FILES = "$MB_HOME/mosbhar-files";   // sayt papkasidan tashqarida
@@ -92,14 +119,17 @@ function mb_store_file($name, $data, $mime = '') {
 function mb_file_path($key) { global $MB_FILES; if (!preg_match('#^\d{6}/[0-9a-f]{12}_[^/]+$#u', $key)) return null; $p = "$MB_FILES/$key"; return is_file($p) ? $p : null; }
 function mb_file_sig($key, $exp) { global $MB_TOKEN; return substr(hash_hmac('sha256', "$key|$exp", 'mbfile' . $MB_TOKEN), 0, 32); }
 function mb_file_url($key, $ttl = 7 * 86400) { $exp = time() + $ttl; return 'https://mosbhar.com/tg-api.php?f=' . rawurlencode($key) . "&e=$exp&s=" . mb_file_sig($key, $exp); }
-function tg_file($path, $name, $mime, $caption = '', $reply_to = null) {   // faylni Telegramga yuborish
-    global $MB_TOKEN, $MB_CHATID; if (!$MB_TOKEN || !$MB_CHATID || filesize($path) > 49 * 1048576) return false;
-    $photo = preg_match('#^image/(jpeg|png|webp)$#', $mime) && filesize($path) < 9 * 1048576;
-    $p = ['chat_id' => $MB_CHATID, 'caption' => mb_substr($caption, 0, 1000), ($photo ? 'photo' : 'document') => new CURLFile($path, $mime, $name)];
-    if ($reply_to) $p['reply_to_message_id'] = $reply_to;
-    $ch = curl_init("https://api.telegram.org/bot$MB_TOKEN/" . ($photo ? 'sendPhoto' : 'sendDocument'));
-    curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => 1, CURLOPT_POST => 1, CURLOPT_TIMEOUT => 60, CURLOPT_POSTFIELDS => $p]);
-    $r = json_decode((string)curl_exec($ch), true); curl_close($ch); return !empty($r['ok']);
+function tg_file($path, $name, $mime, $caption = '', $reply_to = [], $only = null) {   // faylni Telegramga yuborish (hammaga)
+    global $MB_TOKEN; if (!$MB_TOKEN || !$path || filesize($path) > 49 * 1048576) return false;
+    $photo = preg_match('#^image/(jpeg|png|webp)$#', $mime) && filesize($path) < 9 * 1048576; $ok = false;
+    foreach ($only !== null ? [(string)$only] : mb_chats() as $c) {
+        $p = ['chat_id' => $c, 'caption' => mb_substr($caption, 0, 1000), ($photo ? 'photo' : 'document') => new CURLFile($path, $mime, $name)];
+        $rt = is_array($reply_to) ? ($reply_to[$c] ?? null) : $reply_to; if ($rt) { $p['reply_to_message_id'] = $rt; $p['allow_sending_without_reply'] = 'true'; }
+        $ch = curl_init("https://api.telegram.org/bot$MB_TOKEN/" . ($photo ? 'sendPhoto' : 'sendDocument'));
+        curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => 1, CURLOPT_POST => 1, CURLOPT_TIMEOUT => 60, CURLOPT_POSTFIELDS => $p]);
+        $r = json_decode((string)curl_exec($ch), true); curl_close($ch); $ok = $ok || !empty($r['ok']);
+    }
+    return $ok;
 }
 function tg_download($file_id, $name = null, $mime = '') {   // Telegramdagi faylni yuklab olish (20 MB gacha)
     global $MB_TOKEN; $f = tg('getFile', ['file_id' => $file_id]); $fp = $f['result']['file_path'] ?? null; if (!$fp) return null;
@@ -197,19 +227,20 @@ function mb_mail($to, $subject, $body, $replyTo = null, $files = [], $cc = '') {
 }
 // Mavjud yozuvga javob (Telegram yoki ilovadan)
 function mb_reply($id, $email, $subject, $text, $by, $reply_to = null, $files = [], $cc = '') {
-    global $MB_CHATID; $it = $id ? mb_log_get($id) : null;
+    global $MB_CTX; $it = $id ? mb_log_get($id) : null;
     $subj = $subject ?: 'MosBhar'; if (!preg_match('/^(re|fw|fwd):/i', $subj)) $subj = 'Re: ' . $subj;
     $ok = mb_mail($email, $subj, $text, null, $files, $cc);
     if ($ok && $it) {
         $th = $it['thread'] ?? []; $th[] = ['dir' => 'out', 't' => time(), 'by' => $by, 'text' => mb_substr($text, 0, 8000), 'files' => $files, 'to' => $email, 'cc' => $cc, 'subj' => $subj];
         mb_log_set($id, ['thread' => $th, 'replies' => ($it['replies'] ?? 0) + 1, 'by' => $by, 'unread' => 0, 'last_t' => time()] + (empty($it['ans_t']) ? ['ans_t' => time()] : []) + ($it['status'] === 'new' ? ['status' => 'work'] : []));
-        if ($it['status'] === 'new' && !empty($it['mid'])) tg('editMessageReplyMarkup', ['chat_id' => $MB_CHATID, 'message_id' => $it['mid'], 'reply_markup' => mb_kb($id, 'work')]);
+        if ($it['status'] === 'new') mb_kb_update($id, 'work');
     }
     $fl = implode('', array_map(fn($f) => "\n📎 " . mb_h($f['n']) . ' — ' . mb_fsize($f['s']), $files));
     $head = $ok ? '✅ <b>' . mb_t('Ответ отправлен', 'Javob yuborildi') . '</b>' : '❌ <b>' . mb_t('Не удалось отправить', "Yuborib bo'lmadi") . '</b>';
-    $body = $reply_to ? '' : ($text !== '' ? "\n<blockquote>" . mb_h(mb_substr($text, 0, 400)) . '</blockquote>' : '');
+    $body = $text !== '' ? "\n<blockquote>" . mb_h(mb_substr($text, 0, 400)) . '</blockquote>' : '';
+    $rt = mb_mids($it); if ($reply_to && $MB_CTX) $rt[$MB_CTX] = $reply_to;
     mb_send($head . "\n<b>" . mb_t('Кому', 'Kimga') . ':</b> ' . mb_h($email) . ($cc ? "\n<b>" . mb_t('Копия', 'Nusxa') . ':</b> ' . mb_h($cc) : '') . $body . $fl .
-        "\n\n✍️ " . mb_h($by) . ($id ? " · <i>#$id</i>" : ''), null, $reply_to ?: ($it['mid'] ?? null));
+        "\n\n✍️ " . mb_h($by) . ($id ? " · <i>#$id</i>" : ''), null, $rt);
     return $ok;
 }
 // Yangi xat (hamkorlarga va boshqalarga)
@@ -220,12 +251,12 @@ function mb_new_mail($to, $cc, $subject, $text, $by, $files = []) {
         $l['items'][(string)$id] = ['id' => $id, 'type' => 'out', 't' => time(), 'last_t' => time(), 'status' => 'work', 'subj' => $subject, 'email' => $toL[0], 'name' => implode(', ', $toL), 'by' => $by, 'replies' => 1, 'ans_t' => time(),
             'thread' => [['dir' => 'out', 't' => time(), 'by' => $by, 'text' => mb_substr($text, 0, 8000), 'files' => $files, 'to' => implode(', ', $toL), 'cc' => $cc, 'subj' => $subject]], 'html' => '']; return $id; });
     $fl = implode('', array_map(fn($f) => "\n📎 " . mb_h($f['n']) . ' — ' . mb_fsize($f['s']), $files));
-    $mid = mb_send('📤 <b>' . mb_t('Письмо отправлено', 'Xat yuborildi') . "</b>\n\n<b>" . mb_t('Кому', 'Kimga') . ':</b> ' . mb_h(implode(', ', $toL)) .
+    $mids = mb_send('📤 <b>' . mb_t('Письмо отправлено', 'Xat yuborildi') . "</b>\n\n<b>" . mb_t('Кому', 'Kimga') . ':</b> ' . mb_h(implode(', ', $toL)) .
         ($cc ? "\n<b>" . mb_t('Копия', 'Nusxa') . ':</b> ' . mb_h(implode(', ', mb_addr_list($cc))) : '') .
         "\n<b>" . mb_t('Тема', 'Mavzu') . ':</b> ' . mb_h($subject ?: '—') .
         ($text !== '' ? "\n<blockquote>" . mb_h(mb_substr($text, 0, 700)) . '</blockquote>' : '') . $fl .
         "\n\n✍️ " . mb_h($by) . " · <i>#$id</i>", mb_kb($id, 'work'));
-    if ($mid) { mb_log_set($id, ['mid' => $mid]); mb_map_put($mid, ['email' => $toL[0], 'subject' => $subject, 'id' => $id]); }
+    if ($mids) { mb_log_set($id, ['mids' => $mids, 'mid' => reset($mids)]); mb_map_many($mids, ['email' => $toL[0], 'subject' => $subject, 'id' => $id]); }
     return $id;
 }
 function mb_find_by_email($email) {   // shu email bilan oxirgi yozuv
@@ -233,16 +264,24 @@ function mb_find_by_email($email) {   // shu email bilan oxirgi yozuv
     foreach (mb_log_all() as $it) if (strtolower($it['email'] ?? '') === $email || in_array($email, mb_addr_list($it['name'] ?? ''))) $best = $it;
     return $best;
 }
+function mb_welcome($name, $owner = false) {
+    return mb_t("👋 <b>Здравствуйте, " . mb_h($name) . "!</b>\n\nЭто рабочий бот <b>MosBhar International</b>. Сюда автоматически приходит всё, что связано с клиентами:\n\n📩 <b>Заявки с сайта</b> mosbhar.com — компания, телефон, профессия, количество работников\n✉️ <b>Письма</b> на info@mosbhar.com — с файлами и фото\n📞 <b>Запросы на звонок</b>\n\n<b>Что можно делать:</b>\n• Нажмите <b>«Ответить»</b> на сообщение и напишите текст — клиент получит обычное письмо от info@mosbhar.com. Можно прикрепить фото или файл.\n• Кнопки под заявкой — статус: 🟡 В работе, ✅ Закрыта, ❌ Отказ.\n• Кнопка <b>«Панель»</b> внизу слева открывает приложение: все заявки, почта, новое письмо любому адресату, статистика.\n\nКоманды: /menu — меню, /stats — статистика, /find — поиск, /help — помощь.",
+        "👋 <b>Assalomu alaykum, " . mb_h($name) . "!</b>\n\nBu <b>MosBhar International</b>ning ish boti. Mijozlarga oid hamma narsa shu yerga avtomatik keladi:\n\n📩 <b>Saytdagi arizalar</b> (mosbhar.com) — kompaniya, telefon, kasb, ishchilar soni\n✉️ <b>info@mosbhar.com ga kelgan xatlar</b> — fayl va rasmlari bilan\n📞 <b>Qo'ng'iroq so'rovlari</b>\n\n<b>Nima qilsa bo'ladi:</b>\n• Xabarni bosib <b>«Ответить / Reply»</b> qiling va yozing — mijozga info@mosbhar.com nomidan oddiy email bo'lib boradi. Rasm yoki fayl ham biriktirsa bo'ladi.\n• Ariza tagidagi tugmalar — holat: 🟡 Ishda, ✅ Bajarildi, ❌ Rad etildi.\n• Pastki chapdagi <b>«Panel»</b> tugmasi ilovani ochadi: barcha arizalar, pochta, istalgan odamga yangi xat, statistika.\n\nBuyruqlar: /menu — menyu, /stats — statistika, /find — qidirish, /help — yordam.");
+}
+function mb_setup_member($chat) {   // shaxsiy chatda "Panel" tugmasi
+    if ((string)$chat === '' || ((string)$chat)[0] === '-') return;
+    tg('setChatMenuButton', ['chat_id' => (int)$chat, 'menu_button' => ['type' => 'web_app', 'text' => mb_t('Панель', 'Panel'), 'web_app' => ['url' => 'https://mosbhar.com/app/']]]);
+}
 function tname($t) { return ['lead' => mb_t('Заявка', 'Ariza'), 'call' => mb_t('Звонок', "Qo'ng'iroq"), 'mail' => mb_t('Письмо', 'Xat'), 'out' => mb_t('Исходящее', 'Chiquvchi')][$t] ?? $t; }
 function export_csv() {
-    global $MB_TOKEN, $MB_CHATID; $all = mb_log_all();
+    global $MB_TOKEN, $MB_CHATID, $MB_CTX; $all = mb_log_all();
     $tmp = tempnam(sys_get_temp_dir(), 'mb'); $f = fopen($tmp, 'w'); fwrite($f, "\xEF\xBB\xBF");
     fputcsv($f, ['#', mb_t('Дата', 'Sana'), mb_t('Тип', 'Turi'), mb_t('Статус', 'Holat'), mb_t('Компания', 'Kompaniya'), mb_t('Контакт', "Mas'ul"), mb_t('Телефон', 'Telefon'), 'Email', mb_t('Направление', "Yo'nalish"), mb_t('Профессия', 'Kasb'), mb_t('Кол-во', 'Soni'), mb_t('Город', 'Shahar'), mb_t('Тема', 'Mavzu'), mb_t('Ответов', 'Javoblar'), mb_t('Кто обработал', 'Kim ishladi')], ';');
     foreach ($all as $it) fputcsv($f, [$it['id'], date('d.m.Y H:i', $it['t']), tname($it['type']), strip_tags(mb_st($it['status'])), $it['co'] ?? '', $it['name'] ?? '', $it['phone'] ?? '', $it['email'] ?? '', $it['sector'] ?? '', $it['prof'] ?? '', $it['qty'] ?? '', $it['city'] ?? '', $it['subj'] ?? '', $it['replies'] ?? 0, $it['by'] ?? ''], ';');
     fclose($f);
     $ch = curl_init("https://api.telegram.org/bot$MB_TOKEN/sendDocument");
     curl_setopt_array($ch, [CURLOPT_RETURNTRANSFER => 1, CURLOPT_POST => 1, CURLOPT_TIMEOUT => 30, CURLOPT_POSTFIELDS => [
-        'chat_id' => $MB_CHATID, 'caption' => '📤 ' . mb_t('Все заявки и письма', 'Barcha arizalar va xatlar') . ' (' . count($all) . ')',
+        'chat_id' => $MB_CTX ?: $MB_CHATID, 'caption' => '📤 ' . mb_t('Все заявки и письма', 'Barcha arizalar va xatlar') . ' (' . count($all) . ')',
         'document' => new CURLFile($tmp, 'text/csv', 'mosbhar-arizalar-' . date('Y-m-d') . '.csv')]]);
     curl_exec($ch); curl_close($ch); @unlink($tmp);
 }

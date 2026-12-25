@@ -28,7 +28,7 @@ if (!$hash || !hash_equals(hash_hmac('sha256', $dcs, $secret), $hash)) J(['error
 if (time() - (int)($D['auth_date'] ?? 0) > 7 * 86400) J(['error' => 'expired'], 401);
 $user = json_decode($D['user'] ?? '{}', true); $uid = (string)($user['id'] ?? '');
 $by = trim(($user['first_name'] ?? '') . ' ' . ($user['last_name'] ?? '')) ?: ('@' . ($user['username'] ?? $uid));
-$allowed = $uid !== '' && $uid === $MB_CHATID;
+$allowed = mb_is_admin($uid); $MB_CTX = $uid;
 if (!$allowed && $uid !== '' && strpos($MB_CHATID, '-') === 0) {   // guruh a'zolari
     $cf = sys_get_temp_dir() . '/mb_mem_' . md5($MB_CHATID . $uid);
     if (is_file($cf) && time() - filemtime($cf) < 600) $allowed = file_get_contents($cf) === '1';
@@ -87,7 +87,7 @@ if ($a === 'status') {
     $id = (int)($in['id'] ?? 0); $s = $in['s'] ?? ''; if (!in_array($s, ['new', 'work', 'done', 'rej'])) J(['error' => 'bad'], 400);
     $it = mb_log_get($id); if (!$it) J(['error' => 'notfound'], 404);
     mb_log_set($id, ['status' => $s, 'by' => $by, 'st_t' => time()] + (empty($it['ans_t']) && $s !== 'new' ? ['ans_t' => time()] : []));
-    if (!empty($it['mid'])) tg('editMessageReplyMarkup', ['chat_id' => $MB_CHATID, 'message_id' => $it['mid'], 'reply_markup' => mb_kb($id, $s)]);
+    mb_kb_update($id, $s);
     J(['ok' => true]);
 }
 // --- xat yuborish: javob (id bor) yoki yangi xat; fayllar bilan ---

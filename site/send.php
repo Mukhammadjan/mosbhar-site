@@ -18,7 +18,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET' && isset($_GET['check'])) {
     }
     if (!$MB_CHATID) out(false, 200, ['step' => 'group_not_found', 'bot' => $me['result']['username']]);
     $wh = tg('setWebhook', ['url' => 'https://mosbhar.com/tg-hook.php', 'secret_token' => mb_secret(), 'allowed_updates' => ['message', 'callback_query', 'my_chat_member']]);
-    if ($MB_CHATID[0] !== '-') tg('setChatMenuButton', ['chat_id' => (int)$MB_CHATID, 'menu_button' => ['type' => 'web_app', 'text' => mb_t('Панель', 'Panel'), 'web_app' => ['url' => 'https://mosbhar.com/app/']]]);
+    foreach (mb_chats() as $c) mb_setup_member($c);
     tg('setMyCommands', ['commands' => [
         ['command' => 'menu', 'description' => mb_t('Главное меню', 'Asosiy menyu')],
         ['command' => 'new', 'description' => mb_t('Новые заявки', 'Yangi arizalar')],
@@ -26,8 +26,9 @@ if ($_SERVER['REQUEST_METHOD'] === 'GET' && isset($_GET['check'])) {
         ['command' => 'stats', 'description' => mb_t('Статистика', 'Statistika')],
         ['command' => 'find', 'description' => mb_t('Поиск: /find телефон или компания', 'Qidirish: /find telefon yoki kompaniya')],
         ['command' => 'export', 'description' => mb_t('Выгрузка в Excel', 'Excel fayl (hammasi)')],
+        ['command' => 'team', 'description' => mb_t('Команда сотрудников', 'Jamoa (xodimlar)')],
         ['command' => 'help', 'description' => mb_t('Помощь', 'Yordam')]]]);
-    $ok = (bool)mb_send(mb_t("✅ <b>Сайт mosbhar.com подключён.</b>\nЗаявки с сайта и письма на info@mosbhar.com будут приходить сюда.\nЧтобы ответить клиенту по email — нажмите «Ответить» на его сообщение и напишите текст.", "✅ <b>mosbhar.com sayti ulandi.</b>\nSaytdagi arizalar va info@mosbhar.com ga kelgan xatlar shu yerga tushadi.\nMijozga email orqali javob berish uchun uning xabariga «Ответить / Reply» qilib yozing."));
+    $ok = (bool)mb_send(mb_t("✅ <b>Сайт mosbhar.com подключён.</b>\nЗаявки с сайта и письма на info@mosbhar.com будут приходить сюда.\nЧтобы ответить клиенту по email — нажмите «Ответить» на его сообщение и напишите текст.", "✅ <b>mosbhar.com sayti ulandi.</b>\nSaytdagi arizalar va info@mosbhar.com ga kelgan xatlar shu yerga tushadi.\nMijozga email orqali javob berish uchun uning xabariga «Ответить / Reply» qilib yozing."), null, null, $MB_CHATID);
     out($ok, 200, ['step' => $ok ? 'ok' : 'send_failed', 'webhook' => !empty($wh['ok']), 'bot' => $me['result']['username']]);
 }
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') out(false, 405);

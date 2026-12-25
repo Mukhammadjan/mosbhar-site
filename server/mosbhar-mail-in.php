@@ -21,19 +21,19 @@ $msg = mb_t("✉️ <b>Письмо на info@mosbhar.com</b>\n<b>От:</b> ", "
        ($files ? "\n" . implode('', array_map(fn($f) => "\n📎 " . mb_h($f['n']) . ' — ' . mb_fsize($f['s']), $files)) : '') .
        mb_t("\n\n↩️ <i>Ответьте на это сообщение — ответ уйдёт на $email</i>", "\n\n↩️ <i>Shu xabarga javob yozing — javob $email manziliga boradi</i>");
 $entry = ['dir' => 'in', 't' => time(), 'by' => $from, 'text' => mb_substr($text, 0, 8000), 'subj' => $subj, 'files' => $files, 'cc' => $cc];
-$prev = mb_find_by_email($email); $mid = null; $id = null;
+$prev = mb_find_by_email($email); $mids = []; $id = null;
 if ($prev) {   // mavjud suhbatning davomi
     $id = $prev['id']; $ns = in_array($prev['status'], ['done', 'rej']) ? 'work' : $prev['status'];
     $th = $prev['thread'] ?? []; $th[] = $entry;
     mb_log_set($id, ['thread' => $th, 'unread' => 1, 'status' => $ns, 'last_t' => time()]);
-    $mid = mb_send($msg . "\n\n<i>#$id</i>", mb_kb($id, $ns), $prev['mid'] ?? null);
+    $mids = mb_send($msg . "\n\n<i>#$id</i>", mb_kb($id, $ns), mb_mids($prev));
 } else {
     $id = mb_log_edit(function (&$l) use ($from, $email, $subj, $text, $entry, $msg) { $id = ++$l['n'];
         $l['items'][(string)$id] = ['id' => $id, 'type' => 'mail', 't' => time(), 'last_t' => time(), 'status' => 'new', 'subj' => $subj, 'name' => $from, 'email' => $email,
             'text' => mb_substr($text, 0, 300), 'unread' => 1, 'replies' => 0, 'thread' => [$entry], 'html' => $msg]; return $id; });
-    $mid = mb_send($msg . "\n\n<i>#$id</i>", mb_kb($id, 'new'));
-    if ($mid) mb_log_set($id, ['mid' => $mid]);
+    $mids = mb_send($msg . "\n\n<i>#$id</i>", mb_kb($id, 'new'));
+    if ($mids) mb_log_set($id, ['mids' => $mids, 'mid' => reset($mids)]);
 }
-if ($mid) { mb_map_put($mid, ['email' => $email, 'subject' => $subj, 'id' => $id]);
-    foreach (array_slice($files, 0, 10) as $f) tg_file(mb_file_path($f['k']), $f['n'], $f['m'], '', $mid); }
+if ($mids) { mb_map_many($mids, ['email' => $email, 'subject' => $subj, 'id' => $id]);
+    foreach (array_slice($files, 0, 10) as $f) tg_file(mb_file_path($f['k']), $f['n'], $f['m'], '', $mids); }
 exit(0);
