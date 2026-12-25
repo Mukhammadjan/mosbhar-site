@@ -50,7 +50,7 @@ $light = function ($it) {
 $a = $in['a'] ?? '';
 if ($a === 'me') {
     $all = mb_log_all(); $c = ['new' => 0, 'work' => 0, 'unread' => 0];
-    foreach ($all as $it) { if (isset($c[$it['status']])) $c[$it['status']]++; if (!empty($it['unread'])) $c['unread']++; }
+    foreach ($all as $it) { if (in_array($it['type'], ['lead', 'call']) && isset($c[$it['status']])) $c[$it['status']]++; if (!empty($it['unread'])) $c['unread']++; }
     $mb = function ($v) { $v = trim((string)$v); $n = (float)$v; $u = strtolower(substr($v, -1)); return (int)($n * ($u === 'g' ? 1073741824 : ($u === 'm' ? 1048576 : ($u === 'k' ? 1024 : 1)))); };
     $lim = min(25 * 1048576, $mb(ini_get('upload_max_filesize')) ?: PHP_INT_MAX, $mb(ini_get('post_max_size')) ?: PHP_INT_MAX);
     $mail = 0; foreach ($all as $it) if (!empty($it['unread'])) $mail++;
@@ -64,6 +64,7 @@ if ($a === 'list') {
             $dirs = array_column($th, 'dir');
             if ($box === 'in' && !in_array('in', $dirs)) continue; if ($box === 'out' && !in_array('out', $dirs)) continue; if ($box === 'unread' && empty($it['unread'])) continue; }
         elseif ($st === 'mail' && $it['type'] !== 'mail') continue;
+        if (($in['kind'] ?? '') === 'leads' && !in_array($it['type'], ['lead', 'call'])) continue;
         if (!in_array($st, ['all', 'mail']) && $it['status'] !== $st) continue;
         if ($q !== '') { $hay = mb_strtolower(implode(' ', [$it['co'] ?? '', $it['name'] ?? '', $it['email'] ?? '', $it['subj'] ?? '', $it['phone'] ?? '', $it['prof'] ?? '', $it['sector'] ?? '', '#' . $it['id']]));
             if (mb_strpos($hay, $q) === false && !($qd && strlen($qd) >= 3 && strpos(preg_replace('/\D/', '', $it['phone'] ?? ''), $qd) !== false)) continue; }
